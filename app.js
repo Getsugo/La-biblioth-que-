@@ -1,0 +1,416 @@
+'use strict';
+
+/* ============ Stockage ============ */
+const STORAGE_KEY = 'biblio-books-v1';
+
+function loadBooks(){
+  try{
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  }catch(e){
+    console.warn('Lecture localStorage échouée', e);
+    return [];
+  }
+}
+function saveBooks(books){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
+}
+let books = loadBooks();
+
+/* ============ Utilitaires ============ */
+function uid(){
+  return 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+}
+
+// Palette de "reliures" — couleur assignée de façon stable selon le titre
+const SPINE_PALETTE = [
+  '#7a1f2b','#2f5233','#1f3350','#a8721b','#b6532c',
+  '#556b2f','#5b3256','#2f6a63','#8a3b12','#4b3a86'
+];
+function hashColor(str){
+  let h = 0;
+  for(let i=0;i<str.length;i++){ h = (h*31 + str.charCodeAt(i)) >>> 0; }
+  return SPINE_PALETTE[h % SPINE_PALETTE.length];
+}
+
+const TYPE_LABELS = { manga:'Manga', bd:'BD', livre:'Livre' };
+const TYPE_PREFIX = { manga:'MA', bd:'BD', livre:'LV' };
+
+function callNumber(book){
+  const seriesCode = (book.series || book.title || 'XXX')
+    .replace(/[^a-zA-Z]/g,'').toUpperCase().slice(0,3).padEnd(3,'X');
+  const vol = book.volume != null ? String(book.volume).padStart(3,'0') : '000';
+  return `${TYPE_PREFIX[book.type] || 'LV'}-${seriesCode}-${vol}`;
+}
+
+// Sépare "Bleach 1" / "One Piece tome 12" / "Dune" -> {title, volume}
+function parseInput(text){
+  text = text.trim();
+  const m = text.match(/^(.*?)[\s]*(?:,)?\s*(?:tome|t\.?|vol\.?|volume|#)?\s*(\d{1,4})\s*$/i);
+  if(m && m[1].trim().length > 0 && m[2]){
+    return { title: m[1].trim(), volume: parseInt(m[2],10) };
+  }
+  return { title: text, volume: null };
+}
+
+/* ============ Recherche Google Books ============ */
+async function searchGoogleBooks(title, volume){
+  const q = volume ? `${title} tome ${volume}` : title;
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=5`;
+  try{
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('Réseau indisponible');
+    const data = await res.json();
+    if(!data.items || !data.items.length) return null;
+    const info = data.items[0].volumeInfo || {};
+    let cover = info.imageLinks
+      ? (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail || '')
+      : '';
+    cover = cover.replace('http://','https://').replace('&edge=curl','');
+    const categories = (info.categories || []).join(' ').toLowerCase();
+    let guessedType = 'livre';
+    if(categories.includes('comic') || categories.includes('manga')) guessedType = 'manga';
+    else if(categories.includes('graphic')) guessedType = 'bd';
+    return {
+      title: info.title || title,
+      author: (info.authors || []).join(', '),
+      publisher: info.publisher || '',
+      cover,
+      guessedType
+    };
+  }catch(e){
+    console.warn('Recherche Google Books échouée', e);
+    return null;
+  }
+}
+
+/* ============ Rendu ============ */
+const libraryEl = document.getElementById('library');
+const emptyState = document.getElementById('emptyState');
+let activeFilter = 'tous';
+
+function groupBooks(list){
+  const groups = new Map();
+  for(const b of list){
+    const key = (b.series || b.title).toLowerCase();
+    if(!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(b);
+  }
+  for(const arr of groups.values()){
+    arr.sort((a,b)=>{
+      const av = (a.volume === null || a.volume === undefined) ? 0 : a.volume;
+      const bv = (b.volume === null || b.volume === undefined) ? 0 : b.volume;
+      return av - bv;
+    });
+  }
+  return groups;
+}
+
+function renderSpine(book){
+  const el = document.createElement('div');
+  el.className = 'spine';
+  el.style.setProperty('--spine-color', hashColor(book.series || book.title));
+  el.tabIndex = 0;
+  el.setAttribute('role','button');
+  el.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}`);
+
+  const cap = document.createElement('div');
+  cap.className = 'spine-cap';
+  el.appendChild(cap);
+
+  const titleEl = document.createElement('div');
+  titleEl.className = 'spine-title';
+  titleEl.textContent = book.title + (book.volume != null ? ` — T.${book.volume}` : '');
+  el.appendChild(titleEl);
+
+  const callEl = document.createElement('div');
+  callEl.className = 'spine-call';
+  callEl.textContent = callNumber(book);
+  el.appendChild(callEl);
+
+  if(book.read){
+    const dot = document.createElement('div');
+    dot.className = 'spine-read-dot';
+    el.appendChild(dot);
+  }
+
+  el.addEventListener('click', ()=>openDetail(book.id));
+  el.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' ') { e.preventDefault(); openDetail(book.id);} });
+
+  return el;
+}
+
+function render(){
+  const filtered = activeFilter === 'tous' ? books : books.filter(b=>b.type===activeFilter);
+
+  libraryEl.innerHTML = '';
+  emptyState.hidden = filtered.length > 0;
+  if(filtered.length === 0) return;
+
+  const sections = activeFilter === 'tous'
+    ? [
+        {key:'manga', label:'Mangas'},
+        {key:'bd', label:'BD'},
+        {key:'livre', label:'Livres'}
+      ]
+    : [{key:activeFilter, label:TYPE_LABELS[activeFilter]+'s'}];
+
+  for(const section of sections){
+    const items = filtered.filter(b=>b.type===section.key);
+    if(items.length === 0) continue;
+
+    const sectionEl = document.createElement('div');
+    sectionEl.className = 'shelf-section';
+
+    const heading = document.createElement('h2');
+    heading.className = 'shelf-heading';
+    heading.innerHTML = `${section.label} <span class="count">${items.length} volume${items.length>1?'s':''}</span>`;
+    sectionEl.appendChild(heading);
+
+    const plank = document.createElement('div');
+    plank.className = 'shelf-plank';
+
+    const groups = groupBooks(items);
+    // trier les groupes par titre de série
+    const sortedKeys = [...groups.keys()].sort((a,b)=>a.localeCompare(b));
+    for(const key of sortedKeys){
+      for(const book of groups.get(key)){
+        plank.appendChild(renderSpine(book));
+      }
+    }
+    sectionEl.appendChild(plank);
+    libraryEl.appendChild(sectionEl);
+  }
+}
+
+/* ============ Ajout ============ */
+const searchForm = document.getElementById('searchForm');
+const searchInput = document.getElementById('searchInput');
+const searchBtn = document.getElementById('searchBtn');
+const searchStatus = document.getElementById('searchStatus');
+
+const addModal = document.getElementById('addModal');
+const addCoverImg = document.getElementById('addCoverImg');
+const addCoverPlaceholder = document.getElementById('addCoverPlaceholder');
+const addTitle = document.getElementById('addTitle');
+const addVolume = document.getElementById('addVolume');
+const addAuthor = document.getElementById('addAuthor');
+const addPublisher = document.getElementById('addPublisher');
+const addType = document.getElementById('addType');
+const addCoverUrl = document.getElementById('addCoverUrl');
+
+let pendingSeries = '';
+
+function updateAddCoverPreview(){
+  const url = addCoverUrl.value.trim();
+  if(url){
+    addCoverImg.src = url;
+    addCoverImg.hidden = false;
+    addCoverPlaceholder.hidden = true;
+  } else {
+    addCoverImg.hidden = true;
+    addCoverPlaceholder.hidden = false;
+  }
+}
+addCoverUrl.addEventListener('input', updateAddCoverPreview);
+
+searchForm.addEventListener('submit', async (e)=>{
+  e.preventDefault();
+  const raw = searchInput.value.trim();
+  if(!raw) return;
+
+  const { title, volume } = parseInput(raw);
+  pendingSeries = title;
+
+  searchBtn.disabled = true;
+  searchStatus.textContent = 'Recherche sur Google Books…';
+
+  const result = await searchGoogleBooks(title, volume);
+
+  searchBtn.disabled = false;
+  searchStatus.textContent = result ? '' : "Aucune fiche trouvée en ligne — tu peux compléter à la main.";
+
+  addTitle.value = title;
+  addVolume.value = volume != null ? volume : '';
+  addAuthor.value = result ? result.author : '';
+  addPublisher.value = result ? result.publisher : '';
+  addCoverUrl.value = result ? result.cover : '';
+  addType.value = result ? result.guessedType : (lastUsedType || 'manga');
+  updateAddCoverPreview();
+
+  openModal('addModal');
+});
+
+let lastUsedType = null;
+
+document.getElementById('confirmAdd').addEventListener('click', ()=>{
+  const title = addTitle.value.trim();
+  if(!title){ addTitle.focus(); return; }
+  const volume = addVolume.value !== '' ? parseInt(addVolume.value,10) : null;
+  const book = {
+    id: uid(),
+    title,
+    series: pendingSeries || title,
+    volume,
+    author: addAuthor.value.trim(),
+    publisher: addPublisher.value.trim(),
+    type: addType.value,
+    cover: addCoverUrl.value.trim(),
+    read: false,
+    addedAt: new Date().toISOString()
+  };
+  lastUsedType = book.type;
+  books.push(book);
+  saveBooks(books);
+  render();
+  closeModal('addModal');
+  searchInput.value = '';
+  searchStatus.textContent = `« ${title}${volume!=null?' T.'+volume:''} » rangé sur l'étagère.`;
+  setTimeout(()=>{ if(searchStatus.textContent.includes('rangé')) searchStatus.textContent=''; }, 3500);
+});
+
+document.getElementById('cancelAdd').addEventListener('click', ()=>closeModal('addModal'));
+
+/* ============ Détail ============ */
+const detailModal = document.getElementById('detailModal');
+let currentDetailId = null;
+
+function openDetail(id){
+  const book = books.find(b=>b.id===id);
+  if(!book) return;
+  currentDetailId = id;
+
+  const coverImg = document.getElementById('detailCover');
+  const coverPh = document.getElementById('detailCoverPlaceholder');
+  if(book.cover){
+    coverImg.src = book.cover;
+    coverImg.hidden = false;
+    coverPh.hidden = true;
+  } else {
+    coverImg.hidden = true;
+    coverPh.hidden = false;
+    coverPh.style.background = hashColor(book.series || book.title);
+    coverPh.textContent = book.title.slice(0,2).toUpperCase();
+  }
+
+  document.getElementById('detailCallNumber').textContent = callNumber(book);
+  document.getElementById('detailTitle').textContent = book.title;
+  document.getElementById('detailVolume').textContent = book.volume != null ? `Tome ${book.volume}` : '';
+  document.getElementById('detailAuthor').textContent = book.author || '—';
+  document.getElementById('detailPublisher').textContent = book.publisher || '—';
+  document.getElementById('detailType').textContent = TYPE_LABELS[book.type] || '—';
+  document.getElementById('detailDate').textContent = new Date(book.addedAt).toLocaleDateString('fr-FR');
+  document.getElementById('detailReadCheckbox').checked = !!book.read;
+
+  openModal('detailModal');
+}
+
+document.getElementById('detailReadCheckbox').addEventListener('change', (e)=>{
+  const book = books.find(b=>b.id===currentDetailId);
+  if(!book) return;
+  book.read = e.target.checked;
+  saveBooks(books);
+  render();
+});
+
+document.getElementById('deleteBook').addEventListener('click', ()=>{
+  if(!currentDetailId) return;
+  if(!confirm('Retirer ce livre de la bibliothèque ?')) return;
+  books = books.filter(b=>b.id!==currentDetailId);
+  saveBooks(books);
+  render();
+  closeModal('detailModal');
+});
+
+/* ============ Statistiques / export / import ============ */
+document.getElementById('settingsBtn').addEventListener('click', ()=>{
+  const total = books.length;
+  const byType = { manga:0, bd:0, livre:0 };
+  let readCount = 0;
+  for(const b of books){
+    byType[b.type] = (byType[b.type]||0) + 1;
+    if(b.read) readCount++;
+  }
+  const seriesCount = new Set(books.map(b=>(b.series||b.title).toLowerCase())).size;
+  document.getElementById('statsBody').innerHTML = `
+    <div class="stats-row"><span>Total de volumes</span><strong>${total}</strong></div>
+    <div class="stats-row"><span>Séries distinctes</span><strong>${seriesCount}</strong></div>
+    <div class="stats-row"><span>Mangas</span><strong>${byType.manga}</strong></div>
+    <div class="stats-row"><span>BD</span><strong>${byType.bd}</strong></div>
+    <div class="stats-row"><span>Livres</span><strong>${byType.livre}</strong></div>
+    <div class="stats-row"><span>Lus</span><strong>${readCount} / ${total}</strong></div>
+  `;
+  openModal('statsModal');
+});
+
+document.getElementById('exportData').addEventListener('click', ()=>{
+  const blob = new Blob([JSON.stringify(books, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'ma-bibliotheque.json';
+  a.click();
+});
+
+document.getElementById('importData').addEventListener('change', (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try{
+      const imported = JSON.parse(reader.result);
+      if(!Array.isArray(imported)) throw new Error('Format invalide');
+      if(confirm(`Importer ${imported.length} livre(s) ? Cela remplacera ta bibliothèque actuelle.`)){
+        books = imported;
+        saveBooks(books);
+        render();
+        closeModal('statsModal');
+      }
+    }catch(err){
+      alert("Le fichier n'est pas un export valide.");
+    }
+  };
+  reader.readAsText(file);
+});
+
+/* ============ Modales génériques ============ */
+function openModal(id){
+  document.getElementById(id).hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+function closeModal(id){
+  document.getElementById(id).hidden = true;
+  document.body.style.overflow = '';
+}
+document.querySelectorAll('[data-close]').forEach(btn=>{
+  btn.addEventListener('click', ()=>closeModal(btn.dataset.close));
+});
+document.querySelectorAll('.modal-overlay').forEach(overlay=>{
+  overlay.addEventListener('click', (e)=>{
+    if(e.target === overlay) closeModal(overlay.id);
+  });
+});
+document.addEventListener('keydown', (e)=>{
+  if(e.key === 'Escape'){
+    document.querySelectorAll('.modal-overlay').forEach(o=>{ if(!o.hidden) closeModal(o.id); });
+  }
+});
+
+/* ============ Onglets ============ */
+document.getElementById('tabs').addEventListener('click', (e)=>{
+  const btn = e.target.closest('.tab');
+  if(!btn) return;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
+  btn.classList.add('active');
+  activeFilter = btn.dataset.filter;
+  render();
+});
+
+/* ============ Service worker ============ */
+if('serviceWorker' in navigator){
+  window.addEventListener('load', ()=>{
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  });
+}
+
+/* ============ Démarrage ============ */
+render();

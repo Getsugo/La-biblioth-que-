@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a170d">
+<title>Ma Bibliothèque</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">📚</span>
+    <div class="brand-text">
+      <h1>Ma Bibliothèque</h1>
+      <p class="subtitle">Catalogue personnel — livres, mangas &amp; BD</p>
+    </div>
+  </div>
+  <button id="settingsBtn" class="icon-btn" title="Statistiques">☰</button>
+</header>
+
+<form id="searchForm" class="search-bar" autocomplete="off">
+  <input id="searchInput" type="text" placeholder="Ex : Bleach 1, One Piece tome 12, Dune…" inputmode="text">
+  <button type="submit" id="searchBtn">Ranger sur l'étagère</button>
+</form>
+<p id="searchStatus" class="search-status" aria-live="polite"></p>
+
+<nav class="tabs" id="tabs">
+  <button class="tab active" data-filter="tous">Toute la collection</button>
+  <button class="tab" data-filter="manga">Mangas</button>
+  <button class="tab" data-filter="bd">BD</button>
+  <button class="tab" data-filter="livre">Livres</button>
+</nav>
+
+<main id="library" class="library"></main>
+
+<div id="emptyState" class="empty-state" hidden>
+  <div class="empty-illustration">🪵</div>
+  <h2>L'étagère est vide</h2>
+  <p>Tape le nom d'un livre, manga ou BD ci-dessus — avec le numéro de tome si besoin — et appuie sur « Ranger sur l'étagère ».</p>
+</div>
+
+<!-- Modal : confirmation d'ajout -->
+<div id="addModal" class="modal-overlay" hidden>
+  <div class="modal card-modal">
+    <button class="modal-close" data-close="addModal">✕</button>
+    <h2 class="modal-title">Confirmer l'entrée au catalogue</h2>
+    <div class="add-preview">
+      <div class="add-cover-wrap">
+        <img id="addCoverImg" class="add-cover" alt="" hidden>
+        <div id="addCoverPlaceholder" class="add-cover-placeholder">Pas de couverture trouvée</div>
+      </div>
+      <div class="add-fields">
+        <label>Titre de la série
+          <input id="addTitle" type="text">
+        </label>
+        <label>N° de tome (laisser vide si non applicable)
+          <input id="addVolume" type="number" min="0" step="1">
+        </label>
+        <label>Auteur
+          <input id="addAuthor" type="text">
+        </label>
+        <label>Éditeur
+          <input id="addPublisher" type="text">
+        </label>
+        <label>Rayon
+          <select id="addType">
+            <option value="manga">Manga</option>
+            <option value="bd">BD</option>
+            <option value="livre">Livre</option>
+          </select>
+        </label>
+        <label>URL de couverture (optionnel)
+          <input id="addCoverUrl" type="text" placeholder="https://…">
+        </label>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button id="cancelAdd" class="btn-ghost">Annuler</button>
+      <button id="confirmAdd" class="btn-primary">Ranger le livre</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal : détail d'un livre -->
+<div id="detailModal" class="modal-overlay" hidden>
+  <div class="modal detail-modal">
+    <button class="modal-close" data-close="detailModal">✕</button>
+    <div class="detail-content">
+      <div class="detail-cover-wrap">
+        <img id="detailCover" class="detail-cover" alt="" hidden>
+        <div id="detailCoverPlaceholder" class="detail-cover-placeholder"></div>
+      </div>
+      <div class="detail-info">
+        <p class="detail-callnumber" id="detailCallNumber"></p>
+        <h2 id="detailTitle"></h2>
+        <p id="detailVolume" class="detail-volume"></p>
+        <dl class="detail-meta">
+          <dt>Auteur</dt><dd id="detailAuthor">—</dd>
+          <dt>Éditeur</dt><dd id="detailPublisher">—</dd>
+          <dt>Rayon</dt><dd id="detailType">—</dd>
+          <dt>Ajouté le</dt><dd id="detailDate">—</dd>
+        </dl>
+        <label class="detail-read-toggle">
+          <input type="checkbox" id="detailReadCheckbox">
+          Lu
+        </label>
+        <div class="modal-actions">
+          <button id="deleteBook" class="btn-danger">Retirer de la bibliothèque</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal : statistiques -->
+<div id="statsModal" class="modal-overlay" hidden>
+  <div class="modal card-modal">
+    <button class="modal-close" data-close="statsModal">✕</button>
+    <h2 class="modal-title">Statistiques</h2>
+    <div id="statsBody" class="stats-body"></div>
+    <div class="modal-actions">
+      <button id="exportData" class="btn-ghost">Exporter (JSON)</button>
+      <label class="btn-ghost file-import">
+        Importer
+        <input type="file" id="importData" accept="application/json" hidden>
+      </label>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
