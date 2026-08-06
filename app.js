@@ -53,11 +53,11 @@ function parseInput(text){
   return { title: text, volume: null };
 }
 
-/* ============ Recherche Google Books ============ */
+/* ============ Recherche de couverture (Google Books + Open Library en secours) ============ */
 async function fetchGoogleBooks(q){
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8`;
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&country=US`;
   const res = await fetch(url);
-  if(!res.ok) throw new Error('Réseau indisponible');
+  if(!res.ok) throw new Error('Google Books HTTP ' + res.status);
   const data = await res.json();
   return data.items || [];
 }
@@ -76,7 +76,8 @@ function volToInfo(info, fallbackTitle){
     author: (info.authors || []).join(', '),
     publisher: info.publisher || '',
     cover,
-    guessedType
+    guessedType,
+    source: 'Google Books'
   };
 }
 
@@ -113,6 +114,61 @@ async function searchGoogleBooks(title, volume){
   return firstUsableResult;
 }
 
+// Open Library : bonne couverture pour les romans/BD occidentaux, sert de filet
+// de sécurité quand Google Books ne renvoie rien (quota, réseau, pas de fiche).
+async function searchOpenLibrary(title, volume){
+  const q = volume != null ? `${title} ${volume}` : title;
+  const url = `https://openlibrary.org/search.json?q=${encodeURIComponent(q)}&limit=6`;
+  try{
+    const res = await fetch(url);
+    if(!res.ok) throw new Error('Open Library HTTP ' + res.status);
+    const data = await res.json();
+    const docs = data.docs || [];
+    for(const doc of docs){
+      if(doc.cover_i){
+        return {
+          title: doc.title || title,
+          author: (doc.author_name || []).join(', '),
+          publisher: (doc.publisher || [])[0] || '',
+          cover: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`,
+          guessedType: 'livre',
+          source: 'Open Library'
+        };
+      }
+    }
+    return docs.length ? {
+      title: docs[0].title || title,
+      author: (docs[0].author_name || []).join(', '),
+      publisher: (docs[0].publisher || [])[0] || '',
+      cover: '',
+      guessedType: 'livre',
+      source: 'Open Library'
+    } : null;
+  }catch(e){
+    console.warn('Recherche Open Library échouée', e);
+    return null;
+  }
+}
+
+// Combine les deux sources : Google Books d'abord (meilleur pour mangas/BD),
+// puis Open Library si aucune couverture n'a été trouvée.
+async function searchBookInfo(title, volume){
+  let result = null;
+  let googleFailed = false;
+  try{
+    result = await searchGoogleBooks(title, volume);
+  }catch(e){
+    googleFailed = true;
+  }
+  if(result && result.cover) return result;
+
+  const olResult = await searchOpenLibrary(title, volume);
+  if(olResult && olResult.cover) return olResult;
+
+  // Rien avec couverture : on garde le meilleur résultat texte qu'on ait (auteur/éditeur)
+  return result || olResult || (googleFailed ? { failed: true } : null);
+}
+
 /* ============ Rendu ============ */
 const libraryEl = document.getElementById('library');
 const emptyState = document.getElementById('emptyState');
@@ -135,10 +191,21 @@ function groupBooks(list){
   return groups;
 }
 
-function renderSpine(book){
+function renderSpine(book, index){
   const el = document.createElement('div');
   el.className = 'spine';
   el.style.setProperty('--spine-color', hashColor(book.series || book.title));
+
+  // Petite variation de hauteur/largeur par livre pour un effet étagère plus vivant
+  let seed = 0;
+  const key = book.id;
+  for(let i=0;i<key.length;i++){ seed = (seed*31 + key.charCodeAt(i)) >>> 0; }
+  const heightVar = 170 + (seed % 24); // 170–193px
+  const widthVar = 40 + (seed % 10);   // 40–49px
+  el.style.height = heightVar + 'px';
+  el.style.width = widthVar + 'px';
+  el.style.animationDelay = (Math.min(index,18) * 25) + 'ms';
+
   el.tabIndex = 0;
   el.setAttribute('role','button');
   el.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}`);
@@ -202,9 +269,10 @@ function render(){
     const groups = groupBooks(items);
     // trier les groupes par titre de série
     const sortedKeys = [...groups.keys()].sort((a,b)=>a.localeCompare(b));
+    let spineIndex = 0;
     for(const key of sortedKeys){
       for(const book of groups.get(key)){
-        plank.appendChild(renderSpine(book));
+        plank.appendChild(renderSpine(book, spineIndex++));
       }
     }
     sectionEl.appendChild(plank);
@@ -227,6 +295,7 @@ const addAuthor = document.getElementById('addAuthor');
 const addPublisher = document.getElementById('addPublisher');
 const addType = document.getElementById('addType');
 const addCoverUrl = document.getElementById('addCoverUrl');
+const manualSearchLink = document.getElementById('manualSearchLink');
 
 let pendingSeries = '';
 
@@ -254,18 +323,30 @@ searchForm.addEventListener('submit', async (e)=>{
   searchBtn.disabled = true;
   searchStatus.textContent = 'Recherche sur Google Books…';
 
-  const result = await searchGoogleBooks(title, volume);
+  const result = await searchBookInfo(title, volume);
 
   searchBtn.disabled = false;
-  searchStatus.textContent = result ? '' : "Aucune fiche trouvée en ligne — tu peux compléter à la main.";
+
+  if(result && result.failed){
+    searchStatus.textContent = "Impossible de contacter Internet — vérifie ta connexion. Tu peux compléter à la main.";
+  } else if(result && result.cover){
+    searchStatus.textContent = `Couverture trouvée (${result.source}).`;
+  } else if(result){
+    searchStatus.textContent = "Fiche trouvée mais pas de couverture — colle une image ci-dessous si tu en as une.";
+  } else {
+    searchStatus.textContent = "Aucune fiche trouvée en ligne — tu peux compléter à la main.";
+  }
 
   addTitle.value = title;
   addVolume.value = volume != null ? volume : '';
-  addAuthor.value = result ? result.author : '';
-  addPublisher.value = result ? result.publisher : '';
-  addCoverUrl.value = result ? result.cover : '';
-  addType.value = result ? result.guessedType : (lastUsedType || 'manga');
+  addAuthor.value = (result && !result.failed) ? result.author || '' : '';
+  addPublisher.value = (result && !result.failed) ? result.publisher || '' : '';
+  addCoverUrl.value = (result && !result.failed) ? result.cover || '' : '';
+  addType.value = (result && !result.failed && result.guessedType) ? result.guessedType : (lastUsedType || 'manga');
   updateAddCoverPreview();
+
+  const q = encodeURIComponent(`${title} ${volume != null ? 'tome '+volume : ''} couverture`.trim());
+  manualSearchLink.href = `https://www.google.com/search?q=${q}&tbm=isch`;
 
   openModal('addModal');
 });
