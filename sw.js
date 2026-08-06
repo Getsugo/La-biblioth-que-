@@ -1,12 +1,13 @@
-const CACHE_NAME = 'bibliotheque-v1';
+const CACHE_NAME = 'bibliotheque-v2';
 const APP_SHELL = [
   './',
   './index.html',
   './style.css',
   './app.js',
   './manifest.json',
-  './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icon-192.png',
+  './icon-512.png',
+  './icon-64.png'
 ];
 
 self.addEventListener('install', (event)=>{
@@ -29,10 +30,15 @@ self.addEventListener('fetch', (event)=>{
   const req = event.request;
   const url = new URL(req.url);
 
-  // App shell : cache d'abord
+  // App shell : réseau d'abord (toujours la dernière version si en ligne),
+  // repli sur le cache uniquement hors-ligne.
   if(url.origin === self.location.origin){
     event.respondWith(
-      caches.match(req).then(cached => cached || fetch(req))
+      fetch(req).then(res => {
+        const clone = res.clone();
+        caches.open(CACHE_NAME).then(cache => cache.put(req, clone));
+        return res;
+      }).catch(() => caches.match(req))
     );
     return;
   }
