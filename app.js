@@ -54,34 +54,63 @@ function parseInput(text){
 }
 
 /* ============ Recherche Google Books ============ */
+async function fetchGoogleBooks(q){
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8`;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('Réseau indisponible');
+  const data = await res.json();
+  return data.items || [];
+}
+
+function volToInfo(info, fallbackTitle){
+  let cover = info.imageLinks
+    ? (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail || '')
+    : '';
+  cover = cover.replace('http://','https://').replace('&edge=curl','').replace('zoom=1','zoom=2');
+  const categories = (info.categories || []).join(' ').toLowerCase();
+  let guessedType = 'livre';
+  if(categories.includes('comic') || categories.includes('manga')) guessedType = 'manga';
+  else if(categories.includes('graphic')) guessedType = 'bd';
+  return {
+    title: info.title || fallbackTitle,
+    author: (info.authors || []).join(', '),
+    publisher: info.publisher || '',
+    cover,
+    guessedType
+  };
+}
+
+// Essaie plusieurs formulations de requête (le catalogue Google Books est
+// surtout indexé en anglais : "vol"/"volume" fonctionne souvent mieux que "tome"),
+// et retient le premier résultat qui a vraiment une couverture.
 async function searchGoogleBooks(title, volume){
-  const q = volume ? `${title} tome ${volume}` : title;
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=5`;
-  try{
-    const res = await fetch(url);
-    if(!res.ok) throw new Error('Réseau indisponible');
-    const data = await res.json();
-    if(!data.items || !data.items.length) return null;
-    const info = data.items[0].volumeInfo || {};
-    let cover = info.imageLinks
-      ? (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail || '')
-      : '';
-    cover = cover.replace('http://','https://').replace('&edge=curl','');
-    const categories = (info.categories || []).join(' ').toLowerCase();
-    let guessedType = 'livre';
-    if(categories.includes('comic') || categories.includes('manga')) guessedType = 'manga';
-    else if(categories.includes('graphic')) guessedType = 'bd';
-    return {
-      title: info.title || title,
-      author: (info.authors || []).join(', '),
-      publisher: info.publisher || '',
-      cover,
-      guessedType
-    };
-  }catch(e){
-    console.warn('Recherche Google Books échouée', e);
-    return null;
+  const queries = [];
+  if(volume != null){
+    queries.push(`${title} vol ${volume}`);
+    queries.push(`${title} tome ${volume}`);
+    queries.push(`${title} volume ${volume}`);
+    queries.push(`intitle:${title} ${volume}`);
   }
+  queries.push(title);
+
+  let firstUsableResult = null; // au cas où aucune requête n'a de couverture
+
+  for(const q of queries){
+    try{
+      const items = await fetchGoogleBooks(q);
+      for(const item of items){
+        const info = item.volumeInfo || {};
+        const parsed = volToInfo(info, title);
+        if(!firstUsableResult) firstUsableResult = parsed;
+        if(parsed.cover){
+          return parsed;
+        }
+      }
+    }catch(e){
+      console.warn('Recherche Google Books échouée pour', q, e);
+    }
+  }
+  return firstUsableResult;
 }
 
 /* ============ Rendu ============ */
