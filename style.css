@@ -226,6 +226,13 @@ body{
   align-self:flex-start;
 }
 .manual-search-link:hover{color:var(--ink);}
+.search-debug{margin-top:4px;}
+.search-debug summary{font-size:.72rem;color:var(--ink-soft);cursor:pointer;font-family:var(--font-mono);}
+.search-debug pre{
+  white-space:pre-wrap;word-break:break-word;font-size:.72rem;background:#fff;
+  border:1px solid #c9b98f;border-radius:6px;padding:8px;margin:6px 0 0;color:var(--ink-soft);
+  max-height:140px;overflow-y:auto;
+}
 
 .modal-actions{display:flex;gap:10px;justify-content:flex-end;margin-top:20px;flex-wrap:wrap;}
 .btn-primary{background:var(--gold);color:var(--ink);border:none;border-radius:8px;padding:11px 18px;font-weight:bold;cursor:pointer;font-family:var(--font-display);}
@@ -257,6 +264,7 @@ body{
 .stats-body{display:flex;flex-direction:column;gap:10px;font-size:.95rem;}
 .stats-row{display:flex;justify-content:space-between;border-bottom:1px dashed #c9b98f;padding-bottom:6px;}
 .stats-row strong{color:var(--gold-dim);}
+.app-version{margin:14px 0 0;text-align:center;font-size:.7rem;color:#b8a888;font-family:var(--font-mono);}
 
 @media (max-width:480px){
   .brand-text h1{font-size:1.25rem;}

@@ -54,8 +54,10 @@ function parseInput(text){
 }
 
 /* ============ Recherche de couverture (Google Books + Open Library en secours) ============ */
+let lastSearchErrors = [];
+
 async function fetchGoogleBooks(q){
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8&country=US`;
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8`;
   const res = await fetch(url);
   if(!res.ok) throw new Error('Google Books HTTP ' + res.status);
   const data = await res.json();
@@ -95,22 +97,30 @@ async function searchGoogleBooks(title, volume){
   queries.push(title);
 
   let firstUsableResult = null; // au cas où aucune requête n'a de couverture
+  let anySucceeded = false;
 
   for(const q of queries){
     try{
       const items = await fetchGoogleBooks(q);
+      anySucceeded = true;
+      let coverFoundHere = false;
       for(const item of items){
         const info = item.volumeInfo || {};
         const parsed = volToInfo(info, title);
         if(!firstUsableResult) firstUsableResult = parsed;
         if(parsed.cover){
+          coverFoundHere = true;
+          lastSearchErrors.push(`Google Books ("${q}") : ${items.length} résultat(s), couverture trouvée ✓`);
           return parsed;
         }
       }
+      lastSearchErrors.push(`Google Books ("${q}") : ${items.length} résultat(s), sans couverture`);
     }catch(e){
+      lastSearchErrors.push('Google Books ("' + q + '") : ÉCHEC — ' + e.message);
       console.warn('Recherche Google Books échouée pour', q, e);
     }
   }
+  if(!anySucceeded && !firstUsableResult) throw new Error(lastSearchErrors[lastSearchErrors.length-1] || 'échec inconnu');
   return firstUsableResult;
 }
 
@@ -126,6 +136,7 @@ async function searchOpenLibrary(title, volume){
     const docs = data.docs || [];
     for(const doc of docs){
       if(doc.cover_i){
+        lastSearchErrors.push(`Open Library ("${q}") : ${docs.length} résultat(s), couverture trouvée ✓`);
         return {
           title: doc.title || title,
           author: (doc.author_name || []).join(', '),
@@ -136,6 +147,7 @@ async function searchOpenLibrary(title, volume){
         };
       }
     }
+    lastSearchErrors.push(`Open Library ("${q}") : ${docs.length} résultat(s), sans couverture`);
     return docs.length ? {
       title: docs[0].title || title,
       author: (docs[0].author_name || []).join(', '),
@@ -145,6 +157,7 @@ async function searchOpenLibrary(title, volume){
       source: 'Open Library'
     } : null;
   }catch(e){
+    lastSearchErrors.push('Open Library ("' + q + '") : ÉCHEC — ' + e.message);
     console.warn('Recherche Open Library échouée', e);
     return null;
   }
@@ -319,6 +332,7 @@ searchForm.addEventListener('submit', async (e)=>{
 
   const { title, volume } = parseInput(raw);
   pendingSeries = title;
+  lastSearchErrors = [];
 
   searchBtn.disabled = true;
   searchStatus.textContent = 'Recherche sur Google Books…';
@@ -347,6 +361,13 @@ searchForm.addEventListener('submit', async (e)=>{
 
   const q = encodeURIComponent(`${title} ${volume != null ? 'tome '+volume : ''} couverture`.trim());
   manualSearchLink.href = `https://www.google.com/search?q=${q}&tbm=isch`;
+
+  const debugContent = document.getElementById('searchDebugContent');
+  if(debugContent){
+    debugContent.textContent = lastSearchErrors.length
+      ? lastSearchErrors.join('\n')
+      : '(aucune requête effectuée)';
+  }
 
   openModal('addModal');
 });
