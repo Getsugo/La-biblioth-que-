@@ -83,9 +83,19 @@ function volToInfo(info, fallbackTitle){
   };
 }
 
+// Vérifie que le numéro de tome demandé apparaît vraiment comme un nombre isolé
+// dans le titre/sous-titre de la fiche (évite de confondre "1" avec "10", "18"…).
+function volumeMatches(info, volume){
+  if(volume == null) return true;
+  const text = `${info.title || ''} ${info.subtitle || ''}`;
+  const nums = text.match(/\d+/g);
+  if(!nums) return false;
+  return nums.some(n => parseInt(n, 10) === volume);
+}
+
 // Essaie plusieurs formulations de requête (le catalogue Google Books est
 // surtout indexé en anglais : "vol"/"volume" fonctionne souvent mieux que "tome"),
-// et retient le premier résultat qui a vraiment une couverture.
+// et ne retient que les résultats dont le numéro de tome est confirmé.
 async function searchGoogleBooks(title, volume){
   const queries = [];
   if(volume != null){
@@ -96,25 +106,28 @@ async function searchGoogleBooks(title, volume){
   }
   queries.push(title);
 
-  let firstUsableResult = null; // au cas où aucune requête n'a de couverture
+  let firstUsableResult = null; // meilleur résultat trouvé, même sans tome confirmé
   let anySucceeded = false;
 
   for(const q of queries){
     try{
       const items = await fetchGoogleBooks(q);
       anySucceeded = true;
-      let coverFoundHere = false;
+      let matchedCoverHere = false;
       for(const item of items){
         const info = item.volumeInfo || {};
         const parsed = volToInfo(info, title);
-        if(!firstUsableResult) firstUsableResult = parsed;
-        if(parsed.cover){
-          coverFoundHere = true;
-          lastSearchErrors.push(`Google Books ("${q}") : ${items.length} résultat(s), couverture trouvée ✓`);
-          return parsed;
+        const matches = volumeMatches(info, volume);
+        if(!firstUsableResult || (matches && !firstUsableResult.volumeConfirmed)){
+          firstUsableResult = { ...parsed, volumeConfirmed: matches };
+        }
+        if(matches && parsed.cover){
+          matchedCoverHere = true;
+          lastSearchErrors.push(`Google Books ("${q}") : ${items.length} résultat(s), tome ${volume} confirmé, couverture ✓`);
+          return { ...parsed, volumeConfirmed: true };
         }
       }
-      lastSearchErrors.push(`Google Books ("${q}") : ${items.length} résultat(s), sans couverture`);
+      lastSearchErrors.push(`Google Books ("${q}") : ${items.length} résultat(s)${matchedCoverHere ? '' : ', pas de correspondance de tome avec couverture'}`);
     }catch(e){
       lastSearchErrors.push('Google Books ("' + q + '") : ÉCHEC — ' + e.message);
       console.warn('Recherche Google Books échouée pour', q, e);
@@ -135,26 +148,29 @@ async function searchOpenLibrary(title, volume){
     const data = await res.json();
     const docs = data.docs || [];
     for(const doc of docs){
-      if(doc.cover_i){
-        lastSearchErrors.push(`Open Library ("${q}") : ${docs.length} résultat(s), couverture trouvée ✓`);
+      const matches = volume == null || volumeMatches({title: doc.title}, volume);
+      if(doc.cover_i && matches){
+        lastSearchErrors.push(`Open Library ("${q}") : ${docs.length} résultat(s), tome confirmé, couverture ✓`);
         return {
           title: doc.title || title,
           author: (doc.author_name || []).join(', '),
           publisher: (doc.publisher || [])[0] || '',
           cover: `https://covers.openlibrary.org/b/id/${doc.cover_i}-L.jpg`,
           guessedType: 'livre',
-          source: 'Open Library'
+          source: 'Open Library',
+          volumeConfirmed: true
         };
       }
     }
-    lastSearchErrors.push(`Open Library ("${q}") : ${docs.length} résultat(s), sans couverture`);
+    lastSearchErrors.push(`Open Library ("${q}") : ${docs.length} résultat(s), pas de correspondance de tome avec couverture`);
     return docs.length ? {
       title: docs[0].title || title,
       author: (docs[0].author_name || []).join(', '),
       publisher: (docs[0].publisher || [])[0] || '',
       cover: '',
       guessedType: 'livre',
-      source: 'Open Library'
+      source: 'Open Library',
+      volumeConfirmed: false
     } : null;
   }catch(e){
     lastSearchErrors.push('Open Library ("' + q + '") : ÉCHEC — ' + e.message);
@@ -165,6 +181,7 @@ async function searchOpenLibrary(title, volume){
 
 // Combine les deux sources : Google Books d'abord (meilleur pour mangas/BD),
 // puis Open Library si aucune couverture n'a été trouvée.
+// Priorité absolue : une couverture dont le numéro de tome est confirmé.
 async function searchBookInfo(title, volume){
   let result = null;
   let googleFailed = false;
@@ -173,13 +190,19 @@ async function searchBookInfo(title, volume){
   }catch(e){
     googleFailed = true;
   }
-  if(result && result.cover) return result;
+  if(result && result.cover && result.volumeConfirmed) return result;
 
   const olResult = await searchOpenLibrary(title, volume);
-  if(olResult && olResult.cover) return olResult;
+  if(olResult && olResult.cover && olResult.volumeConfirmed) return olResult;
 
-  // Rien avec couverture : on garde le meilleur résultat texte qu'on ait (auteur/éditeur)
-  return result || olResult || (googleFailed ? { failed: true } : null);
+  // Aucune couverture avec tome confirmé : on garde le meilleur résultat texte qu'on ait
+  // (auteur/éditeur, éventuellement une couverture non confirmée) plutôt que de mettre
+  // une mauvaise image automatiquement.
+  const fallback = (result && (result.author || result.publisher)) ? result
+    : (olResult && (olResult.author || olResult.publisher)) ? olResult
+    : result || olResult;
+  if(fallback) fallback.cover = ''; // on ne propose jamais une couverture non confirmée automatiquement
+  return fallback || (googleFailed ? { failed: true } : null);
 }
 
 /* ============ Rendu ============ */
@@ -344,11 +367,11 @@ searchForm.addEventListener('submit', async (e)=>{
   if(result && result.failed){
     searchStatus.textContent = "Impossible de contacter Internet — vérifie ta connexion. Tu peux compléter à la main.";
   } else if(result && result.cover){
-    searchStatus.textContent = `Couverture trouvée (${result.source}).`;
-  } else if(result){
-    searchStatus.textContent = "Fiche trouvée mais pas de couverture — colle une image ci-dessous si tu en as une.";
+    searchStatus.textContent = `Couverture trouvée et tome confirmé (${result.source}).`;
+  } else if(result && (result.author || result.publisher)){
+    searchStatus.textContent = "Fiche trouvée mais pas de couverture fiable pour ce tome précis — colle une image ci-dessous si tu en as une.";
   } else {
-    searchStatus.textContent = "Aucune fiche trouvée en ligne — tu peux compléter à la main.";
+    searchStatus.textContent = "Aucune fiche fiable trouvée en ligne pour ce tome — tu peux compléter à la main.";
   }
 
   addTitle.value = title;
@@ -356,7 +379,7 @@ searchForm.addEventListener('submit', async (e)=>{
   addAuthor.value = (result && !result.failed) ? result.author || '' : '';
   addPublisher.value = (result && !result.failed) ? result.publisher || '' : '';
   addCoverUrl.value = (result && !result.failed) ? result.cover || '' : '';
-  addType.value = (result && !result.failed && result.guessedType) ? result.guessedType : (lastUsedType || 'manga');
+  addType.value = existingSeriesType(title) || ((result && !result.failed && result.guessedType) ? result.guessedType : (lastUsedType || 'manga'));
   updateAddCoverPreview();
 
   const q = encodeURIComponent(`${title} ${volume != null ? 'tome '+volume : ''} couverture`.trim());
@@ -373,6 +396,14 @@ searchForm.addEventListener('submit', async (e)=>{
 });
 
 let lastUsedType = null;
+
+// Si la série existe déjà dans la bibliothèque, son rayon est la meilleure
+// indication possible du bon type (plus fiable que la devinette en ligne).
+function existingSeriesType(seriesTitle){
+  const key = seriesTitle.toLowerCase();
+  const match = books.find(b => (b.series || b.title).toLowerCase() === key);
+  return match ? match.type : null;
+}
 
 document.getElementById('confirmAdd').addEventListener('click', ()=>{
   const title = addTitle.value.trim();
