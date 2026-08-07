@@ -8,7 +8,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=7">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
 
@@ -27,6 +28,7 @@
   <input id="searchInput" type="text" placeholder="Ex : Bleach 1, One Piece tome 12, Dune…" inputmode="text">
   <button type="submit" id="searchBtn">Ranger sur l'étagère</button>
 </form>
+<button id="scanBtn" class="scan-btn" type="button">📷 Scanner le code-barres ISBN</button>
 <p id="searchStatus" class="search-status" aria-live="polite"></p>
 
 <nav class="tabs" id="tabs">
@@ -42,6 +44,17 @@
   <div class="empty-illustration">🪵</div>
   <h2>L'étagère est vide</h2>
   <p>Tape le nom d'un livre, manga ou BD ci-dessus — avec le numéro de tome si besoin — et appuie sur « Ranger sur l'étagère ».</p>
+</div>
+
+<!-- Modal : scan de code-barres -->
+<div id="scanModal" class="modal-overlay" hidden>
+  <div class="modal scan-modal">
+    <button class="modal-close" data-close="scanModal">✕</button>
+    <h2 class="modal-title">Scanner le code-barres</h2>
+    <p class="scan-hint">Vise le code-barres au dos du livre (celui qui commence par 978 ou 979).</p>
+    <div id="scanReader" class="scan-reader"></div>
+    <p id="scanStatus" class="search-status" aria-live="polite"></p>
+  </div>
 </div>
 
 <!-- Modal : confirmation d'ajout -->
@@ -76,6 +89,10 @@
         </label>
         <label>URL de couverture (optionnel)
           <input id="addCoverUrl" type="text" placeholder="https://…">
+        </label>
+        <label class="photo-btn">
+          📷 Prendre en photo la tranche/couverture
+          <input type="file" id="addCoverPhoto" accept="image/*" capture="environment" hidden>
         </label>
         <a id="manualSearchLink" class="manual-search-link" href="#" target="_blank" rel="noopener">🔍 Chercher la couverture sur Google Images</a>
         <details class="search-debug">
@@ -114,6 +131,24 @@
           <input type="checkbox" id="detailReadCheckbox">
           Lu
         </label>
+        <button id="toggleEdit" class="btn-ghost btn-edit-toggle">✏️ Modifier le rayon / la couverture</button>
+        <div id="editPanel" class="edit-panel" hidden>
+          <label>Rayon
+            <select id="editType">
+              <option value="manga">Manga</option>
+              <option value="bd">BD</option>
+              <option value="livre">Livre</option>
+            </select>
+          </label>
+          <label>URL de couverture
+            <input id="editCoverUrl" type="text" placeholder="https://…">
+          </label>
+          <label class="photo-btn">
+            📷 Prendre en photo la tranche/couverture
+            <input type="file" id="editCoverPhoto" accept="image/*" capture="environment" hidden>
+          </label>
+          <button id="saveEdit" class="btn-primary">Enregistrer</button>
+        </div>
         <div class="modal-actions">
           <button id="deleteBook" class="btn-danger">Retirer de la bibliothèque</button>
         </div>
@@ -135,10 +170,10 @@
         <input type="file" id="importData" accept="application/json" hidden>
       </label>
     </div>
-    <p class="app-version">Version de l'app : v5</p>
+    <p class="app-version">Version de l'app : v7</p>
   </div>
 </div>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

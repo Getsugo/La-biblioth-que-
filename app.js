@@ -246,6 +246,19 @@ function renderSpine(book, index){
   el.setAttribute('role','button');
   el.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}`);
 
+  // Quand une couverture existe, on l'affiche en fond de la tranche (recadrée),
+  // avec un voile sombre en bas pour que le texte reste lisible par-dessus.
+  if(book.cover){
+    el.classList.add('has-cover');
+    const img = document.createElement('img');
+    img.className = 'spine-cover-img';
+    img.src = book.cover;
+    img.alt = '';
+    img.loading = 'lazy';
+    img.addEventListener('error', ()=>{ el.classList.remove('has-cover'); img.remove(); });
+    el.appendChild(img);
+  }
+
   const cap = document.createElement('div');
   cap.className = 'spine-cap';
   el.appendChild(cap);
@@ -347,6 +360,48 @@ function updateAddCoverPreview(){
   }
 }
 addCoverUrl.addEventListener('input', updateAddCoverPreview);
+
+// Redimensionne et compresse une photo prise par l'utilisateur avant de la
+// stocker (sinon des photos plein format satureraient vite le stockage local).
+function photoFileToDataUrl(file, maxWidth){
+  return new Promise((resolve, reject)=>{
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Lecture du fichier échouée'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Image invalide'));
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+const addCoverPhoto = document.getElementById('addCoverPhoto');
+addCoverPhoto.addEventListener('change', async ()=>{
+  const file = addCoverPhoto.files[0];
+  if(!file) return;
+  try{
+    searchStatus.textContent = 'Traitement de la photo…';
+    const dataUrl = await photoFileToDataUrl(file, 500);
+    addCoverUrl.value = dataUrl;
+    updateAddCoverPreview();
+    searchStatus.textContent = 'Photo ajoutée — elle sera utilisée comme couverture.';
+  }catch(e){
+    searchStatus.textContent = "Impossible d'utiliser cette photo : " + e.message;
+  }
+  addCoverPhoto.value = '';
+});
 
 searchForm.addEventListener('submit', async (e)=>{
   e.preventDefault();
@@ -464,8 +519,41 @@ function openDetail(id){
   document.getElementById('detailDate').textContent = new Date(book.addedAt).toLocaleDateString('fr-FR');
   document.getElementById('detailReadCheckbox').checked = !!book.read;
 
+  // Réinitialise le panneau d'édition (fermé, pré-rempli avec les valeurs actuelles)
+  document.getElementById('editPanel').hidden = true;
+  document.getElementById('editType').value = book.type;
+  document.getElementById('editCoverUrl').value = book.cover || '';
+
   openModal('detailModal');
 }
+
+document.getElementById('toggleEdit').addEventListener('click', ()=>{
+  const panel = document.getElementById('editPanel');
+  panel.hidden = !panel.hidden;
+});
+
+document.getElementById('editCoverPhoto').addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const dataUrl = await photoFileToDataUrl(file, 500);
+    document.getElementById('editCoverUrl').value = dataUrl;
+  }catch(err){
+    alert("Impossible d'utiliser cette photo : " + err.message);
+  }
+  e.target.value = '';
+});
+
+document.getElementById('saveEdit').addEventListener('click', ()=>{
+  const book = books.find(b=>b.id===currentDetailId);
+  if(!book) return;
+  book.type = document.getElementById('editType').value;
+  book.cover = document.getElementById('editCoverUrl').value.trim();
+  saveBooks(books);
+  render();
+  openDetail(book.id); // rafraîchit l'affichage de la fiche avec les nouvelles valeurs
+  document.getElementById('editPanel').hidden = true;
+});
 
 document.getElementById('detailReadCheckbox').addEventListener('change', (e)=>{
   const book = books.find(b=>b.id===currentDetailId);
@@ -544,16 +632,131 @@ function closeModal(id){
   document.body.style.overflow = '';
 }
 document.querySelectorAll('[data-close]').forEach(btn=>{
-  btn.addEventListener('click', ()=>closeModal(btn.dataset.close));
+  btn.addEventListener('click', ()=>{
+    if(btn.dataset.close === 'scanModal') closeScanModal();
+    else closeModal(btn.dataset.close);
+  });
 });
 document.querySelectorAll('.modal-overlay').forEach(overlay=>{
   overlay.addEventListener('click', (e)=>{
-    if(e.target === overlay) closeModal(overlay.id);
+    if(e.target === overlay){
+      if(overlay.id === 'scanModal') closeScanModal();
+      else closeModal(overlay.id);
+    }
   });
 });
 document.addEventListener('keydown', (e)=>{
   if(e.key === 'Escape'){
+    if(!document.getElementById('scanModal').hidden) closeScanModal();
     document.querySelectorAll('.modal-overlay').forEach(o=>{ if(!o.hidden) closeModal(o.id); });
+  }
+});
+
+/* ============ Scan de code-barres ISBN ============ */
+let html5QrCode = null;
+
+function closeScanModal(){
+  if(html5QrCode){
+    html5QrCode.stop().then(()=>{
+      try{ html5QrCode.clear(); }catch(e){}
+      html5QrCode = null;
+    }).catch(()=>{ html5QrCode = null; });
+  }
+  closeModal('scanModal');
+}
+
+// Extrait le nom de série et le numéro de tome depuis un titre renvoyé par
+// l'API (ex : "Bleach, Vol. 1: The Death and the Strawberry" -> Bleach / 1)
+function extractSeriesAndVolume(title, subtitle){
+  const series = (title || '').split(/[,:]/)[0].trim() || title || '';
+  const full = `${title || ''} ${subtitle || ''}`;
+  const m = full.match(/(?:vol\.?|volume|tome|t\.?)\s*0*(\d{1,4})/i) || full.match(/\b0*(\d{1,4})\b/);
+  const volume = m ? parseInt(m[1], 10) : null;
+  return { series, volume };
+}
+
+async function handleIsbnScan(isbn){
+  const scanStatus = document.getElementById('scanStatus');
+  scanStatus.textContent = `Recherche du livre (ISBN ${isbn})…`;
+  try{
+    const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if(!data.items || !data.items.length){
+      scanStatus.textContent = "Aucune fiche trouvée pour ce code-barres — tu peux l'ajouter à la main.";
+      return;
+    }
+    const info = data.items[0].volumeInfo || {};
+    const { series, volume } = extractSeriesAndVolume(info.title || '', info.subtitle || '');
+    pendingSeries = series;
+
+    let cover = info.imageLinks ? (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail || '') : '';
+    cover = cover.replace('http://', 'https://').replace('&edge=curl', '').replace('zoom=1', 'zoom=2');
+    const categories = (info.categories || []).join(' ').toLowerCase();
+    let guessedType = 'livre';
+    if(categories.includes('comic') || categories.includes('manga')) guessedType = 'manga';
+    else if(categories.includes('graphic')) guessedType = 'bd';
+
+    addTitle.value = series;
+    addVolume.value = volume != null ? volume : '';
+    addAuthor.value = (info.authors || []).join(', ');
+    addPublisher.value = info.publisher || '';
+    addCoverUrl.value = cover;
+    addType.value = existingSeriesType(series) || guessedType;
+    updateAddCoverPreview();
+
+    searchStatus.textContent = cover
+      ? `Livre identifié par ISBN (${isbn}) — édition exacte, couverture fiable.`
+      : `Livre identifié par ISBN (${isbn}), mais aucune couverture disponible pour cette édition.`;
+    const debugContent = document.getElementById('searchDebugContent');
+    if(debugContent){
+      debugContent.textContent = `Scan ISBN : ${isbn}\nTitre renvoyé par Google Books : "${info.title || ''}"${info.subtitle ? ' — ' + info.subtitle : ''}`;
+    }
+
+    closeScanModal();
+    openModal('addModal');
+  }catch(e){
+    scanStatus.textContent = 'Erreur pendant la recherche : ' + e.message;
+  }
+}
+
+document.getElementById('scanBtn').addEventListener('click', async ()=>{
+  openModal('scanModal');
+  const scanStatus = document.getElementById('scanStatus');
+
+  if(typeof Html5Qrcode === 'undefined'){
+    scanStatus.textContent = "Le scanner n'a pas pu se charger (connexion Internet nécessaire la première fois). Tu peux ajouter le livre à la main.";
+    return;
+  }
+
+  scanStatus.textContent = 'Ouverture de la caméra…';
+  html5QrCode = new Html5Qrcode('scanReader', {
+    formatsToSupport: [
+      Html5QrcodeSupportedFormats.EAN_13,
+      Html5QrcodeSupportedFormats.EAN_8,
+      Html5QrcodeSupportedFormats.UPC_A
+    ],
+    verbose: false
+  });
+
+  try{
+    await html5QrCode.start(
+      { facingMode: 'environment' },
+      { fps: 10, qrbox: { width: 260, height: 130 } },
+      (decodedText) => {
+        scanStatus.textContent = 'Code détecté : ' + decodedText;
+        const scanner = html5QrCode;
+        html5QrCode = null;
+        if(scanner){
+          scanner.stop().then(()=>{ try{ scanner.clear(); }catch(e){} }).catch(()=>{});
+        }
+        handleIsbnScan(decodedText);
+      },
+      () => { /* échec de lecture image par image : normal, on continue */ }
+    );
+    scanStatus.textContent = '';
+  }catch(e){
+    scanStatus.textContent = "Impossible d'accéder à la caméra : " + e.message + " (vérifie les autorisations du navigateur).";
   }
 });
 
