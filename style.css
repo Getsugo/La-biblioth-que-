@@ -264,6 +264,39 @@ body{
   text-transform:none;letter-spacing:normal;
 }
 .photo-btn:hover{background:#e2d3ac;}
+
+.crop-modal{max-width:480px;}
+.scan-hint{font-size:.85rem;color:var(--ink-soft);margin:0 0 14px;}
+.crop-stage{
+  position:relative;width:100%;max-height:60vh;overflow:hidden;
+  background:#111;border-radius:8px;touch-action:none;user-select:none;
+}
+.crop-stage img{display:block;width:100%;height:auto;pointer-events:none;}
+.crop-boxes-layer{position:absolute;inset:0;}
+.crop-box{
+  position:absolute;border:2px solid var(--gold);
+  background:rgba(201,162,39,.15);box-shadow:0 0 0 2000px rgba(0,0,0,.45);
+  touch-action:none;
+}
+.crop-handle{
+  position:absolute;width:22px;height:22px;background:var(--gold);border-radius:50%;
+  box-shadow:0 2px 4px rgba(0,0,0,.5);touch-action:none;
+}
+.crop-handle-nw{left:-11px;top:-11px;cursor:nwse-resize;}
+.crop-handle-ne{right:-11px;top:-11px;cursor:nesw-resize;}
+.crop-handle-sw{left:-11px;bottom:-11px;cursor:nesw-resize;}
+.crop-handle-se{right:-11px;bottom:-11px;cursor:nwse-resize;}
+.crop-remove{
+  position:absolute;top:-14px;left:50%;transform:translateX(-50%);
+  background:var(--danger);color:#fff;border:none;border-radius:50%;width:26px;height:26px;
+  font-size:.8rem;cursor:pointer;
+}
+#cropAddBox{margin-top:12px;}
+
+.batch-progress{
+  background:var(--parchment-dim);border-radius:6px;padding:8px 12px;font-size:.85rem;
+  color:var(--ink-soft);margin:0 0 14px;text-align:center;font-family:var(--font-mono);
+}
 .search-debug{margin-top:4px;}
 .search-debug summary{font-size:.72rem;color:var(--ink-soft);cursor:pointer;font-family:var(--font-mono);}
 .search-debug pre{

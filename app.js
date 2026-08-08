@@ -361,28 +361,11 @@ function updateAddCoverPreview(){
 }
 addCoverUrl.addEventListener('input', updateAddCoverPreview);
 
-// Redimensionne et compresse une photo prise par l'utilisateur avant de la
-// stocker (sinon des photos plein format satureraient vite le stockage local).
-function photoFileToDataUrl(file, maxWidth){
+function fileToDataUrl(file){
   return new Promise((resolve, reject)=>{
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Lecture du fichier échouée'));
-    reader.onload = () => {
-      const img = new Image();
-      img.onerror = () => reject(new Error('Image invalide'));
-      img.onload = () => {
-        const scale = Math.min(1, maxWidth / img.width);
-        const w = Math.round(img.width * scale);
-        const h = Math.round(img.height * scale);
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
-      };
-      img.src = reader.result;
-    };
+    reader.onload = () => resolve(reader.result);
     reader.readAsDataURL(file);
   });
 }
@@ -392,11 +375,8 @@ addCoverPhoto.addEventListener('change', async ()=>{
   const file = addCoverPhoto.files[0];
   if(!file) return;
   try{
-    searchStatus.textContent = 'Traitement de la photo…';
-    const dataUrl = await photoFileToDataUrl(file, 500);
-    addCoverUrl.value = dataUrl;
-    updateAddCoverPreview();
-    searchStatus.textContent = 'Photo ajoutée — elle sera utilisée comme couverture.';
+    const dataUrl = await fileToDataUrl(file);
+    openCropper(dataUrl, 'single', 'add');
   }catch(e){
     searchStatus.textContent = "Impossible d'utiliser cette photo : " + e.message;
   }
@@ -480,13 +460,37 @@ document.getElementById('confirmAdd').addEventListener('click', ()=>{
   books.push(book);
   saveBooks(books);
   render();
+
+  const inBatch = batchQueue.length > 0 && batchIndex < batchQueue.length;
+  if(inBatch){
+    batchIndex++;
+    if(batchIndex < batchQueue.length){
+      startBatchStep();
+      return; // reste ouvert, enchaîne sur la tranche suivante
+    }
+  }
+
+  document.getElementById('batchProgress').hidden = true;
+  batchQueue = [];
   closeModal('addModal');
   searchInput.value = '';
   searchStatus.textContent = `« ${title}${volume!=null?' T.'+volume:''} » rangé sur l'étagère.`;
   setTimeout(()=>{ if(searchStatus.textContent.includes('rangé')) searchStatus.textContent=''; }, 3500);
 });
 
-document.getElementById('cancelAdd').addEventListener('click', ()=>closeModal('addModal'));
+document.getElementById('cancelAdd').addEventListener('click', ()=>{
+  const inBatch = batchQueue.length > 0 && batchIndex < batchQueue.length;
+  if(inBatch){
+    batchIndex++;
+    if(batchIndex < batchQueue.length){
+      startBatchStep(); // passe cette tranche (ex : pas un vrai livre) et enchaîne
+      return;
+    }
+  }
+  document.getElementById('batchProgress').hidden = true;
+  batchQueue = [];
+  closeModal('addModal');
+});
 
 /* ============ Détail ============ */
 const detailModal = document.getElementById('detailModal');
@@ -536,8 +540,8 @@ document.getElementById('editCoverPhoto').addEventListener('change', async (e)=>
   const file = e.target.files[0];
   if(!file) return;
   try{
-    const dataUrl = await photoFileToDataUrl(file, 500);
-    document.getElementById('editCoverUrl').value = dataUrl;
+    const dataUrl = await fileToDataUrl(file);
+    openCropper(dataUrl, 'single', 'edit');
   }catch(err){
     alert("Impossible d'utiliser cette photo : " + err.message);
   }
@@ -758,6 +762,221 @@ document.getElementById('scanBtn').addEventListener('click', async ()=>{
   }catch(e){
     scanStatus.textContent = "Impossible d'accéder à la caméra : " + e.message + " (vérifie les autorisations du navigateur).";
   }
+});
+
+/* ============ Outil de recadrage (tranche unique ou plusieurs à la fois) ============ */
+let cropMode = 'single';     // 'single' | 'batch'
+let cropTargetField = null;  // 'add' | 'edit' (pour le mode single)
+let cropBoxes = [];          // { id, xPct, yPct, wPct, hPct, el }
+let batchQueue = [];         // dataURLs en attente de saisie (mode batch)
+let batchIndex = 0;
+
+const cropImageEl = document.getElementById('cropImage');
+const cropStageEl = document.getElementById('cropStage');
+const cropBoxesLayer = document.getElementById('cropBoxesLayer');
+const cropAddBoxBtn = document.getElementById('cropAddBox');
+
+function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
+
+function openCropper(dataUrl, mode, targetField){
+  cropMode = mode;
+  cropTargetField = targetField || null;
+  cropBoxes = [];
+  cropBoxesLayer.innerHTML = '';
+
+  document.getElementById('cropModalTitle').textContent =
+    mode === 'batch' ? 'Découper les tranches' : 'Recadrer la tranche';
+  document.getElementById('cropHint').textContent = mode === 'batch'
+    ? "Ajuste un cadre par tranche (coin doré = redimensionner). Utilise « + Ajouter une tranche » pour chaque livre visible sur la photo."
+    : "Ajuste le cadre (coins dorés) pour ne garder que la tranche ou la couverture.";
+  cropAddBoxBtn.hidden = (mode !== 'batch');
+
+  cropImageEl.onload = () => {
+    if(mode === 'batch'){
+      addCropBox(4, 4, 14, 92);
+    } else {
+      addCropBox(10, 5, 80, 90);
+    }
+  };
+  cropImageEl.src = dataUrl;
+
+  openModal('cropModal');
+}
+
+function addCropBox(xPct, yPct, wPct, hPct){
+  const box = { id: uid(), xPct, yPct, wPct, hPct };
+  const el = document.createElement('div');
+  el.className = 'crop-box';
+  ['nw','ne','sw','se'].forEach(pos=>{
+    const h = document.createElement('div');
+    h.className = 'crop-handle crop-handle-' + pos;
+    h.dataset.pos = pos;
+    el.appendChild(h);
+  });
+  if(cropMode === 'batch'){
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'crop-remove';
+    del.textContent = '✕';
+    del.addEventListener('pointerdown', e => e.stopPropagation());
+    del.addEventListener('click', () => removeCropBox(box.id));
+    el.appendChild(del);
+  }
+  box.el = el;
+  cropBoxesLayer.appendChild(el);
+  cropBoxes.push(box);
+  applyBoxStyle(box);
+  makeBoxInteractive(box);
+  return box;
+}
+
+function removeCropBox(id){
+  const idx = cropBoxes.findIndex(b => b.id === id);
+  if(idx === -1) return;
+  cropBoxes[idx].el.remove();
+  cropBoxes.splice(idx, 1);
+}
+
+function applyBoxStyle(box){
+  box.el.style.left = box.xPct + '%';
+  box.el.style.top = box.yPct + '%';
+  box.el.style.width = box.wPct + '%';
+  box.el.style.height = box.hPct + '%';
+}
+
+function makeBoxInteractive(box){
+  const el = box.el;
+  let mode = null, startX = 0, startY = 0, start = {};
+
+  el.addEventListener('pointerdown', (e)=>{
+    if(e.target.classList.contains('crop-remove')) return;
+    const pos = e.target.dataset.pos;
+    mode = pos ? 'resize-' + pos : 'move';
+    el.setPointerCapture(e.pointerId);
+    startX = e.clientX; startY = e.clientY;
+    start = { xPct: box.xPct, yPct: box.yPct, wPct: box.wPct, hPct: box.hPct };
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
+  el.addEventListener('pointermove', (e)=>{
+    if(!mode) return;
+    const stageRect = cropStageEl.getBoundingClientRect();
+    const dxPct = (e.clientX - startX) / stageRect.width * 100;
+    const dyPct = (e.clientY - startY) / stageRect.height * 100;
+
+    if(mode === 'move'){
+      box.xPct = clamp(start.xPct + dxPct, 0, 100 - box.wPct);
+      box.yPct = clamp(start.yPct + dyPct, 0, 100 - box.hPct);
+    } else {
+      if(mode.includes('e')){ box.wPct = clamp(start.wPct + dxPct, 4, 100 - box.xPct); }
+      if(mode.includes('s')){ box.hPct = clamp(start.hPct + dyPct, 4, 100 - box.yPct); }
+      if(mode.includes('w')){
+        const newX = clamp(start.xPct + dxPct, 0, start.xPct + start.wPct - 4);
+        box.wPct = start.wPct + (start.xPct - newX);
+        box.xPct = newX;
+      }
+      if(mode.includes('n')){
+        const newY = clamp(start.yPct + dyPct, 0, start.yPct + start.hPct - 4);
+        box.hPct = start.hPct + (start.yPct - newY);
+        box.yPct = newY;
+      }
+    }
+    applyBoxStyle(box);
+  });
+
+  el.addEventListener('pointerup', ()=>{ mode = null; });
+  el.addEventListener('pointercancel', ()=>{ mode = null; });
+}
+
+cropAddBoxBtn.addEventListener('click', ()=>{
+  // Place la nouvelle tranche juste à droite de la dernière, comme sur une étagère
+  const last = cropBoxes[cropBoxes.length - 1];
+  const x = last ? clamp(last.xPct + last.wPct + 1, 0, 86) : 4;
+  addCropBox(x, 4, 14, 92);
+});
+
+function cropRegionToDataUrl(imgEl, box, maxWidth){
+  const nw = imgEl.naturalWidth, nh = imgEl.naturalHeight;
+  const sx = box.xPct / 100 * nw;
+  const sy = box.yPct / 100 * nh;
+  const sw = box.wPct / 100 * nw;
+  const sh = box.hPct / 100 * nh;
+  const scale = Math.min(1, maxWidth / sw);
+  const dw = Math.max(1, Math.round(sw * scale));
+  const dh = Math.max(1, Math.round(sh * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = dw; canvas.height = dh;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(imgEl, sx, sy, sw, sh, 0, 0, dw, dh);
+  return canvas.toDataURL('image/jpeg', 0.82);
+}
+
+document.getElementById('cropCancel').addEventListener('click', ()=>{
+  closeModal('cropModal');
+});
+
+document.getElementById('cropConfirm').addEventListener('click', ()=>{
+  if(cropBoxes.length === 0){ closeModal('cropModal'); return; }
+
+  if(cropMode === 'single'){
+    const dataUrl = cropRegionToDataUrl(cropImageEl, cropBoxes[0], 500);
+    if(cropTargetField === 'add'){
+      addCoverUrl.value = dataUrl;
+      updateAddCoverPreview();
+      searchStatus.textContent = 'Photo recadrée ajoutée comme couverture.';
+    } else if(cropTargetField === 'edit'){
+      document.getElementById('editCoverUrl').value = dataUrl;
+    }
+    closeModal('cropModal');
+  } else {
+    // Ordonne les tranches de gauche à droite, comme elles apparaissent sur l'étagère
+    const ordered = cropBoxes.slice().sort((a,b) => a.xPct - b.xPct);
+    batchQueue = ordered.map(box => cropRegionToDataUrl(cropImageEl, box, 500));
+    batchIndex = 0;
+    closeModal('cropModal');
+    startBatchStep();
+  }
+});
+
+/* ============ File d'ajout en lot (après découpe multiple) ============ */
+function startBatchStep(){
+  if(batchIndex >= batchQueue.length){
+    searchStatus.textContent = `${batchQueue.length} tranche(s) traitée(s).`;
+    batchQueue = [];
+    return;
+  }
+  const progress = document.getElementById('batchProgress');
+  progress.hidden = false;
+  progress.textContent = `Tranche ${batchIndex + 1} / ${batchQueue.length} — remplis les infos puis valide`;
+
+  addTitle.value = '';
+  addVolume.value = '';
+  addAuthor.value = '';
+  addPublisher.value = '';
+  addCoverUrl.value = batchQueue[batchIndex];
+  addType.value = lastUsedType || 'manga';
+  pendingSeries = '';
+  updateAddCoverPreview();
+
+  openModal('addModal');
+  addTitle.focus();
+}
+
+document.getElementById('batchPhotoBtn').addEventListener('click', ()=>{
+  document.getElementById('batchPhotoInput').click();
+});
+
+document.getElementById('batchPhotoInput').addEventListener('change', async (e)=>{
+  const file = e.target.files[0];
+  if(!file) return;
+  try{
+    const dataUrl = await fileToDataUrl(file);
+    openCropper(dataUrl, 'batch', null);
+  }catch(err){
+    searchStatus.textContent = "Impossible d'utiliser cette photo : " + err.message;
+  }
+  e.target.value = '';
 });
 
 /* ============ Onglets ============ */

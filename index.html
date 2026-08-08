@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
@@ -29,6 +29,8 @@
   <button type="submit" id="searchBtn">Ranger sur l'étagère</button>
 </form>
 <button id="scanBtn" class="scan-btn" type="button">📷 Scanner le code-barres ISBN</button>
+<button id="batchPhotoBtn" class="scan-btn" type="button">📚 Importer plusieurs tranches depuis une photo</button>
+<input type="file" id="batchPhotoInput" accept="image/*" hidden>
 <p id="searchStatus" class="search-status" aria-live="polite"></p>
 
 <nav class="tabs" id="tabs">
@@ -57,11 +59,30 @@
   </div>
 </div>
 
+<!-- Modal : recadrage de photo (tranche unique ou plusieurs à la fois) -->
+<div id="cropModal" class="modal-overlay" hidden>
+  <div class="modal crop-modal">
+    <button class="modal-close" data-close="cropModal">✕</button>
+    <h2 class="modal-title" id="cropModalTitle">Recadrer la tranche</h2>
+    <p class="scan-hint" id="cropHint">Ajuste le cadre (coins) pour ne garder que la tranche du livre.</p>
+    <div class="crop-stage" id="cropStage">
+      <img id="cropImage" alt="" draggable="false">
+      <div id="cropBoxesLayer" class="crop-boxes-layer"></div>
+    </div>
+    <button id="cropAddBox" class="btn-ghost" type="button" hidden>+ Ajouter une tranche</button>
+    <div class="modal-actions">
+      <button id="cropCancel" class="btn-ghost" type="button">Annuler</button>
+      <button id="cropConfirm" class="btn-primary" type="button">Valider</button>
+    </div>
+  </div>
+</div>
+
 <!-- Modal : confirmation d'ajout -->
 <div id="addModal" class="modal-overlay" hidden>
   <div class="modal card-modal">
     <button class="modal-close" data-close="addModal">✕</button>
     <h2 class="modal-title">Confirmer l'entrée au catalogue</h2>
+    <p id="batchProgress" class="batch-progress" hidden></p>
     <div class="add-preview">
       <div class="add-cover-wrap">
         <img id="addCoverImg" class="add-cover" alt="" hidden>
@@ -170,10 +191,10 @@
         <input type="file" id="importData" accept="application/json" hidden>
       </label>
     </div>
-    <p class="app-version">Version de l'app : v7</p>
+    <p class="app-version">Version de l'app : v8</p>
   </div>
 </div>
 
-<script src="app.js?v=7"></script>
+<script src="app.js?v=8"></script>
 </body>
 </html>
