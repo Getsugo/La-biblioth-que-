@@ -118,11 +118,8 @@ body{
 
 .shelf-plank{
   background:
-    linear-gradient(rgba(0,0,0,0) 55%, rgba(0,0,0,.4) 100%),
-    url('shelf-bg.jpg');
-  background-size: 100% 100%, cover;
-  background-repeat: no-repeat, no-repeat;
-  background-position: center;
+    repeating-linear-gradient(90deg, var(--wood) 0 40px, var(--wood-grain) 40px 42px),
+    var(--wood);
   border-radius:6px 6px 2px 2px;
   padding:18px 16px 0;
   box-shadow:
@@ -162,7 +159,8 @@ body{
   .spine{ animation:none; }
 }
 .spine-cover-img{
-  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+  position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
+  background:var(--spine-color);
   border-radius:3px 3px 1px 1px;z-index:0;
 }
 .spine.has-cover::before{

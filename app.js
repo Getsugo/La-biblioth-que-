@@ -384,6 +384,8 @@ addCoverPhoto.addEventListener('change', async ()=>{
   if(!file) return;
   try{
     const dataUrl = await fileToDataUrl(file);
+    cropReturnModal = 'addModal';
+    closeModal('addModal'); // évite d'empiler deux modales ouvertes en même temps
     openCropper(dataUrl, 'single', 'add');
   }catch(e){
     searchStatus.textContent = "Impossible d'utiliser cette photo : " + e.message;
@@ -549,6 +551,8 @@ document.getElementById('editCoverPhoto').addEventListener('change', async (e)=>
   if(!file) return;
   try{
     const dataUrl = await fileToDataUrl(file);
+    cropReturnModal = 'detailModal';
+    closeModal('detailModal'); // évite d'empiler deux modales ouvertes en même temps
     openCropper(dataUrl, 'single', 'edit');
   }catch(err){
     alert("Impossible d'utiliser cette photo : " + err.message);
@@ -646,6 +650,7 @@ function closeModal(id){
 document.querySelectorAll('[data-close]').forEach(btn=>{
   btn.addEventListener('click', ()=>{
     if(btn.dataset.close === 'scanModal') closeScanModal();
+    else if(btn.dataset.close === 'cropModal') closeCropper();
     else closeModal(btn.dataset.close);
   });
 });
@@ -653,6 +658,7 @@ document.querySelectorAll('.modal-overlay').forEach(overlay=>{
   overlay.addEventListener('click', (e)=>{
     if(e.target === overlay){
       if(overlay.id === 'scanModal') closeScanModal();
+      else if(overlay.id === 'cropModal') closeCropper();
       else closeModal(overlay.id);
     }
   });
@@ -660,7 +666,8 @@ document.querySelectorAll('.modal-overlay').forEach(overlay=>{
 document.addEventListener('keydown', (e)=>{
   if(e.key === 'Escape'){
     if(!document.getElementById('scanModal').hidden) closeScanModal();
-    document.querySelectorAll('.modal-overlay').forEach(o=>{ if(!o.hidden) closeModal(o.id); });
+    if(!document.getElementById('cropModal').hidden) closeCropper();
+    document.querySelectorAll('.modal-overlay').forEach(o=>{ if(!o.hidden && o.id!=='cropModal' && o.id!=='scanModal') closeModal(o.id); });
   }
 });
 
@@ -775,6 +782,7 @@ document.getElementById('scanBtn').addEventListener('click', async ()=>{
 /* ============ Outil de recadrage (tranche unique ou plusieurs à la fois) ============ */
 let cropMode = 'single';     // 'single' | 'batch'
 let cropTargetField = null;  // 'add' | 'edit' (pour le mode single)
+let cropReturnModal = null;  // modale à rouvrir après fermeture du recadreur (évite l'empilement)
 let cropBoxes = [];          // { id, xPct, yPct, wPct, hPct, el }
 let batchQueue = [];         // dataURLs en attente de saisie (mode batch)
 let batchIndex = 0;
@@ -783,6 +791,16 @@ const cropImageEl = document.getElementById('cropImage');
 const cropStageEl = document.getElementById('cropStage');
 const cropBoxesLayer = document.getElementById('cropBoxesLayer');
 const cropAddBoxBtn = document.getElementById('cropAddBox');
+
+// Ferme la modale de recadrage et rouvre proprement la modale d'où elle a été
+// ouverte (ajout ou détail), pour ne jamais avoir deux modales empilées en même temps.
+function closeCropper(){
+  closeModal('cropModal');
+  if(cropReturnModal){
+    openModal(cropReturnModal);
+    cropReturnModal = null;
+  }
+}
 
 function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
 
@@ -1030,11 +1048,11 @@ function cropRegionToDataUrl(imgEl, box, maxWidth){
 }
 
 document.getElementById('cropCancel').addEventListener('click', ()=>{
-  closeModal('cropModal');
+  closeCropper();
 });
 
 document.getElementById('cropConfirm').addEventListener('click', ()=>{
-  if(cropBoxes.length === 0){ closeModal('cropModal'); return; }
+  if(cropBoxes.length === 0){ closeCropper(); return; }
 
   if(cropMode === 'single'){
     const dataUrl = cropRegionToDataUrl(cropImageEl, cropBoxes[0], 500);
@@ -1045,13 +1063,13 @@ document.getElementById('cropConfirm').addEventListener('click', ()=>{
     } else if(cropTargetField === 'edit'){
       document.getElementById('editCoverUrl').value = dataUrl;
     }
-    closeModal('cropModal');
+    closeCropper();
   } else {
     // Ordonne les tranches de gauche à droite, comme elles apparaissent sur l'étagère
     const ordered = cropBoxes.slice().sort((a,b) => a.xPct - b.xPct);
     batchQueue = ordered.map(box => cropRegionToDataUrl(cropImageEl, box, 500));
     batchIndex = 0;
-    closeModal('cropModal');
+    closeCropper();
     startBatchStep();
   }
 });
@@ -1089,6 +1107,7 @@ document.getElementById('batchPhotoInput').addEventListener('change', async (e)=
   if(!file) return;
   try{
     const dataUrl = await fileToDataUrl(file);
+    cropReturnModal = null; // le mode lot ne part d'aucune modale déjà ouverte
     openCropper(dataUrl, 'batch', null);
   }catch(err){
     searchStatus.textContent = "Impossible d'utiliser cette photo : " + err.message;
