@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bibliotheque-v8';
+const CACHE_NAME = 'bibliotheque-v9';
 
 self.addEventListener('install', (event)=>{
   self.skipWaiting();

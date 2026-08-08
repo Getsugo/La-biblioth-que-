@@ -232,14 +232,22 @@ function renderSpine(book, index){
   el.className = 'spine';
   el.style.setProperty('--spine-color', hashColor(book.series || book.title));
 
-  // Petite variation de hauteur/largeur par livre pour un effet étagère plus vivant
-  let seed = 0;
-  const key = book.id;
-  for(let i=0;i<key.length;i++){ seed = (seed*31 + key.charCodeAt(i)) >>> 0; }
-  const heightVar = 170 + (seed % 24); // 170–193px
-  const widthVar = 40 + (seed % 10);   // 40–49px
-  el.style.height = heightVar + 'px';
-  el.style.width = widthVar + 'px';
+  if(book.cover){
+    // Taille fixe et cohérente pour toutes les tranches avec une vraie couverture,
+    // pour que les tomes d'une même série s'alignent proprement comme sur une vraie étagère.
+    el.style.height = '190px';
+    el.style.width = '52px';
+  } else {
+    // Petite variation de hauteur/largeur par livre (effet étagère vivant),
+    // uniquement pour les tranches abstraites (couleur + texte, sans photo).
+    let seed = 0;
+    const key = book.id;
+    for(let i=0;i<key.length;i++){ seed = (seed*31 + key.charCodeAt(i)) >>> 0; }
+    const heightVar = 170 + (seed % 24); // 170–193px
+    const widthVar = 40 + (seed % 10);   // 40–49px
+    el.style.height = heightVar + 'px';
+    el.style.width = widthVar + 'px';
+  }
   el.style.animationDelay = (Math.min(index,18) * 25) + 'ms';
 
   el.tabIndex = 0;
@@ -778,6 +786,91 @@ const cropAddBoxBtn = document.getElementById('cropAddBox');
 
 function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
 
+// Détecte automatiquement les limites entre tranches en repérant les
+// transitions de couleur/luminosité verticales (le bord visible entre deux
+// livres posés côte à côte). Analyse une bande horizontale au centre de la
+// photo pour éviter le bruit des titres/illustrations en haut ou en bas.
+function detectSpineBoundaries(imgEl){
+  const w = imgEl.naturalWidth, h = imgEl.naturalHeight;
+  if(!w || !h) return [];
+
+  const canvas = document.createElement('canvas');
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  ctx.drawImage(imgEl, 0, 0, w, h);
+
+  const bandTop = Math.floor(h * 0.3);
+  const bandHeight = Math.max(1, Math.floor(h * 0.4));
+  let data;
+  try{
+    data = ctx.getImageData(0, bandTop, w, bandHeight).data;
+  }catch(e){
+    return []; // image d'une autre origine sans autorisation pixel — pas de détection possible
+  }
+
+  const colLuma = new Float32Array(w);
+  for(let x = 0; x < w; x++){
+    let sum = 0;
+    for(let y = 0; y < bandHeight; y++){
+      const idx = (y * w + x) * 4;
+      sum += 0.299*data[idx] + 0.587*data[idx+1] + 0.114*data[idx+2];
+    }
+    colLuma[x] = sum / bandHeight;
+  }
+
+  const grad = new Float32Array(w);
+  for(let x = 1; x < w; x++){ grad[x] = Math.abs(colLuma[x] - colLuma[x-1]); }
+
+  const radius = 3;
+  const smooth = new Float32Array(w);
+  for(let x = 0; x < w; x++){
+    let sum = 0, count = 0;
+    for(let k = -radius; k <= radius; k++){
+      const xi = x + k;
+      if(xi >= 0 && xi < w){ sum += grad[xi]; count++; }
+    }
+    smooth[x] = sum / count;
+  }
+
+  let mean = 0;
+  for(let x = 0; x < w; x++) mean += smooth[x];
+  mean /= w;
+  const threshold = mean * 1.7;
+  const minGap = Math.max(20, w * 0.035);
+
+  const peaks = [];
+  for(let x = 2; x < w - 2; x++){
+    if(smooth[x] > threshold && smooth[x] >= smooth[x-1] && smooth[x] >= smooth[x+1]){
+      if(peaks.length === 0 || x - peaks[peaks.length-1] > minGap){
+        peaks.push(x);
+      }
+    }
+  }
+
+  const bounds = [0, ...peaks, w];
+  const segments = [];
+  for(let i = 0; i < bounds.length - 1; i++){
+    const segW = bounds[i+1] - bounds[i];
+    if(segW / w < 0.025) continue; // segment trop fin pour être une vraie tranche : bruit
+    segments.push({ xPct: bounds[i] / w * 100, wPct: segW / w * 100 });
+  }
+  return segments;
+}
+
+function runAutoDetect(){
+  cropBoxes.slice().forEach(b => removeCropBox(b.id));
+  const segments = detectSpineBoundaries(cropImageEl);
+  if(segments.length >= 2){
+    segments.forEach(seg => addCropBox(seg.xPct, 2, seg.wPct, 96));
+    document.getElementById('cropHint').textContent =
+      `${segments.length} tranche(s) détectée(s) automatiquement — ajuste, supprime (✕) ou ajoute un cadre si besoin.`;
+  } else {
+    addCropBox(4, 4, 14, 92);
+    document.getElementById('cropHint').textContent =
+      "Détection automatique peu concluante sur cette photo — place les cadres à la main (« + Ajouter une tranche »).";
+  }
+}
+
 function openCropper(dataUrl, mode, targetField){
   cropMode = mode;
   cropTargetField = targetField || null;
@@ -786,21 +879,40 @@ function openCropper(dataUrl, mode, targetField){
 
   document.getElementById('cropModalTitle').textContent =
     mode === 'batch' ? 'Découper les tranches' : 'Recadrer la tranche';
-  document.getElementById('cropHint').textContent = mode === 'batch'
-    ? "Ajuste un cadre par tranche (coin doré = redimensionner). Utilise « + Ajouter une tranche » pour chaque livre visible sur la photo."
-    : "Ajuste le cadre (coins dorés) pour ne garder que la tranche ou la couverture.";
   cropAddBoxBtn.hidden = (mode !== 'batch');
+  document.getElementById('cropAutoBtn').hidden = false;
 
   cropImageEl.onload = () => {
+    document.getElementById('cropHint').textContent = 'Détection automatique en cours…';
     if(mode === 'batch'){
-      addCropBox(4, 4, 14, 92);
+      runAutoDetect();
     } else {
-      addCropBox(10, 5, 80, 90);
+      runSingleAutoDetect();
     }
   };
   cropImageEl.src = dataUrl;
 
   openModal('cropModal');
+}
+
+// Recadrage auto pour une photo d'un seul livre : cherche le plus large segment
+// contrasté (probablement le livre lui-même sur un fond différent) et l'utilise
+// comme cadre de départ, que l'utilisateur peut ensuite affiner.
+function runSingleAutoDetect(){
+  cropBoxes.slice().forEach(b => removeCropBox(b.id));
+  const segments = detectSpineBoundaries(cropImageEl);
+  const usable = segments.filter(s => s.wPct < 98); // ignore un unique segment = toute l'image (pas de contraste trouvé)
+  if(usable.length >= 1){
+    const best = usable.reduce((a,b) => (b.wPct > a.wPct ? b : a), usable[0]);
+    const pad = best.wPct * 0.06;
+    addCropBox(Math.max(0, best.xPct - pad), 3, Math.min(100, best.wPct + pad*2), 94);
+    document.getElementById('cropHint').textContent =
+      "Cadre ajusté automatiquement — affine-le si besoin (glisse un coin), ou relance la détection.";
+  } else {
+    addCropBox(10, 5, 80, 90);
+    document.getElementById('cropHint').textContent =
+      "Détection automatique peu concluante — ajuste le cadre à la main (coins dorés).";
+  }
 }
 
 function addCropBox(xPct, yPct, wPct, hPct){
@@ -894,6 +1006,11 @@ cropAddBoxBtn.addEventListener('click', ()=>{
   const last = cropBoxes[cropBoxes.length - 1];
   const x = last ? clamp(last.xPct + last.wPct + 1, 0, 86) : 4;
   addCropBox(x, 4, 14, 92);
+});
+
+document.getElementById('cropAutoBtn').addEventListener('click', ()=>{
+  if(cropMode === 'batch') runAutoDetect();
+  else runSingleAutoDetect();
 });
 
 function cropRegionToDataUrl(imgEl, box, maxWidth){
