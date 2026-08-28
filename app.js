@@ -6,7 +6,10 @@ const STORAGE_KEY = 'biblio-books-v1';
 function loadBooks(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw ? JSON.parse(raw) : [];
+    const parsed = raw ? JSON.parse(raw) : [];
+    // Rétrocompatibilité : les livres enregistrés avant l'ajout du statut
+    // "possédé / à acquérir" n'ont pas de champ `owned` — on les considère possédés.
+    return parsed.map(b => ({ ...b, owned: b.owned !== false }));
   }catch(e){
     console.warn('Lecture localStorage échouée', e);
     return [];
@@ -230,11 +233,12 @@ function groupBooks(list){
 function renderSpine(book, index){
   const el = document.createElement('div');
   el.className = 'spine';
+  if(!book.owned) el.classList.add('not-owned');
   el.style.setProperty('--spine-color', hashColor(book.series || book.title));
 
   if(book.cover){
-    // Taille fixe et cohérente pour toutes les tranches avec une vraie couverture,
-    // pour que les tomes d'une même série s'alignent proprement comme sur une vraie étagère.
+    // Hauteur fixe pour l'alignement, largeur par défaut le temps que la vraie
+    // proportion de la photo soit connue (recalculée dans onImageLoad ci-dessous).
     el.style.height = '190px';
     el.style.width = '52px';
   } else {
@@ -252,10 +256,12 @@ function renderSpine(book, index){
 
   el.tabIndex = 0;
   el.setAttribute('role','button');
-  el.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}`);
+  const statusLabel = !book.owned ? ', à acquérir' : (book.read ? ', lu' : ', à lire');
+  el.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}${statusLabel}`);
 
-  // Quand une couverture existe, on l'affiche en fond de la tranche (recadrée),
-  // avec un voile sombre en bas pour que le texte reste lisible par-dessus.
+  // Quand une couverture existe, on l'affiche en plein format sur la tranche.
+  // La largeur de la tranche est ajustée à la vraie proportion de l'image une
+  // fois chargée, pour que la photo remplisse tout le bloc sans bande de couleur.
   if(book.cover){
     el.classList.add('has-cover');
     const img = document.createElement('img');
@@ -263,9 +269,22 @@ function renderSpine(book, index){
     img.src = book.cover;
     img.alt = '';
     img.loading = 'lazy';
+    img.addEventListener('load', ()=>{
+      if(img.naturalWidth && img.naturalHeight){
+        const targetHeight = parseFloat(el.style.height) || 190;
+        let w = Math.round(targetHeight * (img.naturalWidth / img.naturalHeight));
+        w = Math.max(34, Math.min(96, w)); // garde une forme de tranche plausible
+        el.style.width = w + 'px';
+      }
+    });
     img.addEventListener('error', ()=>{ el.classList.remove('has-cover'); img.remove(); });
     el.appendChild(img);
   }
+
+  // Léger relief façon tranche de livre (arête gauche claire, ombre droite)
+  const relief = document.createElement('div');
+  relief.className = 'spine-relief';
+  el.appendChild(relief);
 
   const cap = document.createElement('div');
   cap.className = 'spine-cap';
@@ -278,13 +297,21 @@ function renderSpine(book, index){
 
   const callEl = document.createElement('div');
   callEl.className = 'spine-call';
-  callEl.textContent = callNumber(book);
+  callEl.textContent = !book.owned ? 'À acquérir' : callNumber(book);
   el.appendChild(callEl);
 
-  if(book.read){
+  if(book.owned && book.read){
     const dot = document.createElement('div');
     dot.className = 'spine-read-dot';
+    dot.title = 'Lu';
     el.appendChild(dot);
+  }
+  if(!book.owned){
+    const badge = document.createElement('div');
+    badge.className = 'spine-missing-badge';
+    badge.textContent = '+';
+    badge.title = 'À acquérir';
+    el.appendChild(badge);
   }
 
   el.addEventListener('click', ()=>openDetail(book.id));
@@ -369,6 +396,10 @@ function updateAddCoverPreview(){
 }
 addCoverUrl.addEventListener('input', updateAddCoverPreview);
 
+document.getElementById('addNotOwned').addEventListener('change', (e)=>{
+  document.getElementById('addCoverSection').classList.toggle('is-disabled', e.target.checked);
+});
+
 function fileToDataUrl(file){
   return new Promise((resolve, reject)=>{
     const reader = new FileReader();
@@ -425,6 +456,7 @@ searchForm.addEventListener('submit', async (e)=>{
   addPublisher.value = (result && !result.failed) ? result.publisher || '' : '';
   addCoverUrl.value = (result && !result.failed) ? result.cover || '' : '';
   addType.value = existingSeriesType(title) || ((result && !result.failed && result.guessedType) ? result.guessedType : (lastUsedType || 'manga'));
+  document.getElementById('addNotOwned').checked = false;
   updateAddCoverPreview();
 
   const q = encodeURIComponent(`${title} ${volume != null ? 'tome '+volume : ''} couverture`.trim());
@@ -454,6 +486,7 @@ document.getElementById('confirmAdd').addEventListener('click', ()=>{
   const title = addTitle.value.trim();
   if(!title){ addTitle.focus(); return; }
   const volume = addVolume.value !== '' ? parseInt(addVolume.value,10) : null;
+  const notOwned = document.getElementById('addNotOwned').checked;
   const book = {
     id: uid(),
     title,
@@ -462,8 +495,9 @@ document.getElementById('confirmAdd').addEventListener('click', ()=>{
     author: addAuthor.value.trim(),
     publisher: addPublisher.value.trim(),
     type: addType.value,
-    cover: addCoverUrl.value.trim(),
+    cover: notOwned ? '' : addCoverUrl.value.trim(),
     read: false,
+    owned: !notOwned,
     addedAt: new Date().toISOString()
   };
   lastUsedType = book.type;
@@ -531,7 +565,7 @@ function openDetail(id){
   document.getElementById('detailPublisher').textContent = book.publisher || '—';
   document.getElementById('detailType').textContent = TYPE_LABELS[book.type] || '—';
   document.getElementById('detailDate').textContent = new Date(book.addedAt).toLocaleDateString('fr-FR');
-  document.getElementById('detailReadCheckbox').checked = !!book.read;
+  document.getElementById('detailStatus').value = !book.owned ? 'not-owned' : (book.read ? 'read' : 'to-read');
 
   // Réinitialise le panneau d'édition (fermé, pré-rempli avec les valeurs actuelles)
   document.getElementById('editPanel').hidden = true;
@@ -571,10 +605,12 @@ document.getElementById('saveEdit').addEventListener('click', ()=>{
   document.getElementById('editPanel').hidden = true;
 });
 
-document.getElementById('detailReadCheckbox').addEventListener('change', (e)=>{
+document.getElementById('detailStatus').addEventListener('change', (e)=>{
   const book = books.find(b=>b.id===currentDetailId);
   if(!book) return;
-  book.read = e.target.checked;
+  const v = e.target.value;
+  book.owned = (v !== 'not-owned');
+  book.read = (v === 'read');
   saveBooks(books);
   render();
 });
@@ -592,10 +628,11 @@ document.getElementById('deleteBook').addEventListener('click', ()=>{
 document.getElementById('settingsBtn').addEventListener('click', ()=>{
   const total = books.length;
   const byType = { manga:0, bd:0, livre:0 };
-  let readCount = 0;
+  let readCount = 0, ownedCount = 0, missingCount = 0;
   for(const b of books){
     byType[b.type] = (byType[b.type]||0) + 1;
     if(b.read) readCount++;
+    if(b.owned) ownedCount++; else missingCount++;
   }
   const seriesCount = new Set(books.map(b=>(b.series||b.title).toLowerCase())).size;
   document.getElementById('statsBody').innerHTML = `
@@ -604,7 +641,9 @@ document.getElementById('settingsBtn').addEventListener('click', ()=>{
     <div class="stats-row"><span>Mangas</span><strong>${byType.manga}</strong></div>
     <div class="stats-row"><span>BD</span><strong>${byType.bd}</strong></div>
     <div class="stats-row"><span>Livres</span><strong>${byType.livre}</strong></div>
-    <div class="stats-row"><span>Lus</span><strong>${readCount} / ${total}</strong></div>
+    <div class="stats-row"><span>Possédés</span><strong>${ownedCount}</strong></div>
+    <div class="stats-row"><span>À acquérir</span><strong>${missingCount}</strong></div>
+    <div class="stats-row"><span>Lus</span><strong>${readCount} / ${ownedCount}</strong></div>
   `;
   openModal('statsModal');
 });
@@ -722,6 +761,7 @@ async function handleIsbnScan(isbn){
     addPublisher.value = info.publisher || '';
     addCoverUrl.value = cover;
     addType.value = existingSeriesType(series) || guessedType;
+    document.getElementById('addNotOwned').checked = false;
     updateAddCoverPreview();
 
     searchStatus.textContent = cover
@@ -1091,6 +1131,7 @@ function startBatchStep(){
   addPublisher.value = '';
   addCoverUrl.value = batchQueue[batchIndex];
   addType.value = lastUsedType || 'manga';
+  document.getElementById('addNotOwned').checked = false;
   pendingSeries = '';
   updateAddCoverPreview();
 

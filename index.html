@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=12">
+<link rel="stylesheet" href="style.css?v=13">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
@@ -109,14 +109,20 @@
             <option value="livre">Livre</option>
           </select>
         </label>
-        <label>URL de couverture (optionnel)
-          <input id="addCoverUrl" type="text" placeholder="https://…">
+        <label class="not-owned-toggle">
+          <input type="checkbox" id="addNotOwned">
+          Je ne l'ai pas encore (à acquérir)
         </label>
-        <label class="photo-btn">
-          📷 Prendre en photo la tranche/couverture
-          <input type="file" id="addCoverPhoto" accept="image/*" capture="environment" hidden>
-        </label>
-        <a id="manualSearchLink" class="manual-search-link" href="#" target="_blank" rel="noopener">🔍 Chercher la couverture sur Google Images</a>
+        <div id="addCoverSection" class="cover-section">
+          <label>URL de couverture (optionnel)
+            <input id="addCoverUrl" type="text" placeholder="https://…">
+          </label>
+          <label class="photo-btn">
+            📷 Prendre en photo la tranche/couverture
+            <input type="file" id="addCoverPhoto" accept="image/*" capture="environment" hidden>
+          </label>
+          <a id="manualSearchLink" class="manual-search-link" href="#" target="_blank" rel="noopener">🔍 Chercher la couverture sur Google Images</a>
+        </div>
         <details class="search-debug">
           <summary>Détails techniques de la recherche</summary>
           <pre id="searchDebugContent"></pre>
@@ -149,9 +155,12 @@
           <dt>Rayon</dt><dd id="detailType">—</dd>
           <dt>Ajouté le</dt><dd id="detailDate">—</dd>
         </dl>
-        <label class="detail-read-toggle">
-          <input type="checkbox" id="detailReadCheckbox">
-          Lu
+        <label class="detail-status-label">Statut
+          <select id="detailStatus" class="detail-status-select">
+            <option value="not-owned">Non possédé — à acquérir</option>
+            <option value="to-read">Possédé — à lire</option>
+            <option value="read">Possédé — lu</option>
+          </select>
         </label>
         <button id="toggleEdit" class="btn-ghost btn-edit-toggle">✏️ Modifier le rayon / la couverture</button>
         <div id="editPanel" class="edit-panel" hidden>
@@ -192,10 +201,10 @@
         <input type="file" id="importData" accept="application/json" hidden>
       </label>
     </div>
-    <p class="app-version">Version de l'app : v12</p>
+    <p class="app-version">Version de l'app : v13</p>
   </div>
 </div>
 
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 </body>
 </html>

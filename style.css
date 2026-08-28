@@ -124,6 +124,7 @@ body{
   padding:18px 16px 0;
   box-shadow:
     inset 0 3px 6px rgba(0,0,0,.35),
+    inset 0 1px 0 rgba(255,255,255,.07),
     inset 10px 0 14px -8px rgba(0,0,0,.55),
     inset -10px 0 14px -8px rgba(0,0,0,.55),
     0 10px 0 -2px var(--wood-dark),
@@ -139,15 +140,18 @@ body{
   --spine-color:#5b3256;
   width:44px;
   height:180px;
-  background:linear-gradient(90deg, rgba(0,0,0,.25), transparent 8px, transparent 92%, rgba(0,0,0,.3)), var(--spine-color);
+  background:var(--spine-color);
   border-radius:3px 3px 1px 1px;
-  box-shadow:0 3px 4px rgba(0,0,0,.4), inset 0 0 0 1px rgba(255,255,255,.06);
+  box-shadow:
+    2px 0 3px -1px rgba(0,0,0,.5),
+    0 3px 4px rgba(0,0,0,.4),
+    inset 0 0 0 1px rgba(255,255,255,.06);
   cursor:pointer;
   display:flex;flex-direction:column;align-items:center;
   padding:10px 0 8px;
   position:relative;
   overflow:hidden;
-  transition:transform .15s ease, box-shadow .15s ease;
+  transition:transform .15s ease, box-shadow .15s ease, opacity .15s ease;
   flex-shrink:0;
   animation:spine-in .35s ease backwards;
 }
@@ -159,19 +163,29 @@ body{
   .spine{ animation:none; }
 }
 .spine-cover-img{
-  position:absolute;inset:0;width:100%;height:100%;object-fit:contain;
-  background:var(--spine-color);
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
   border-radius:3px 3px 1px 1px;z-index:0;
+}
+/* Relief "bombé" : légère lumière sur l'arête gauche, ombre sur l'arête droite,
+   au-dessus de la couleur/photo, pour simuler le volume d'un vrai livre. */
+.spine-relief{
+  position:absolute;inset:0;z-index:1;pointer-events:none;border-radius:inherit;
+  background:linear-gradient(90deg,
+    rgba(255,255,255,.22) 0%, rgba(255,255,255,.05) 6%, rgba(255,255,255,0) 14%,
+    rgba(0,0,0,0) 85%, rgba(0,0,0,.4) 100%);
 }
 .spine.has-cover::before{
   content:'';position:absolute;inset:0;border-radius:inherit;z-index:1;
-  background:linear-gradient(180deg, rgba(0,0,0,.05) 0%, rgba(0,0,0,.1) 55%, rgba(0,0,0,.75) 100%);
+  background:linear-gradient(180deg, rgba(0,0,0,.08) 0%, rgba(0,0,0,.05) 45%, rgba(0,0,0,.8) 100%);
 }
 .spine.has-cover .spine-cap{ background:rgba(255,255,255,.55); }
-.spine.has-cover .spine-title,
-.spine.has-cover .spine-call{ position:relative; z-index:2; }
+.spine .spine-cap,
+.spine .spine-title,
+.spine .spine-call,
+.spine .spine-read-dot,
+.spine .spine-missing-badge{ position:relative; z-index:2; }
 .spine.has-cover .spine-title{
-  text-shadow:0 1px 3px rgba(0,0,0,.9), 0 0 8px rgba(0,0,0,.6);
+  text-shadow:0 1px 3px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.7);
   align-items:flex-end;padding-bottom:4px;
 }
 .spine:hover, .spine:focus-visible{
@@ -207,6 +221,44 @@ body{
 .spine .spine-read-dot{
   position:absolute;top:6px;right:6px;width:7px;height:7px;border-radius:50%;background:var(--gold);
   box-shadow:0 0 3px rgba(0,0,0,.5);
+}
+
+/* ---------- Tomes non possédés / à acquérir ---------- */
+.spine.not-owned{
+  filter:grayscale(1) brightness(.75);
+  opacity:.5;
+  outline:2px dashed rgba(255,255,255,.4);
+  outline-offset:-3px;
+}
+.spine.not-owned:hover, .spine.not-owned:focus-visible{
+  opacity:.85;
+  filter:grayscale(.7) brightness(.85);
+}
+.spine.not-owned .spine-call{ font-style:italic; }
+.spine-missing-badge{
+  position:absolute;bottom:6px;right:6px;width:20px;height:20px;border-radius:50%;
+  background:var(--gold);color:var(--ink);display:flex;align-items:center;justify-content:center;
+  font-weight:bold;font-size:1rem;box-shadow:0 2px 4px rgba(0,0,0,.6);z-index:2;
+  filter:none; /* reste net même quand le parent est grisé */
+}
+
+/* ---------- Formulaire : case "à acquérir" ---------- */
+.not-owned-toggle{
+  display:flex;align-items:center;gap:8px;font-size:.85rem;color:var(--ink-soft);
+  background:var(--parchment-dim);padding:9px 12px;border-radius:6px;cursor:pointer;
+  text-transform:none;letter-spacing:normal;font-family:var(--font-body);
+}
+.cover-section{display:flex;flex-direction:column;gap:10px;transition:opacity .15s ease;}
+.cover-section.is-disabled{opacity:.4;pointer-events:none;}
+
+/* ---------- Fiche détail : statut de lecture ---------- */
+.detail-status-label{
+  display:block;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;
+  color:var(--ink-soft);font-family:var(--font-mono);margin:0 0 16px;
+}
+.detail-status-select{
+  display:block;width:100%;margin-top:5px;padding:10px;border-radius:6px;border:1px solid #c9b98f;
+  background:#fff;color:var(--ink);font-family:var(--font-body);font-size:.95rem;
 }
 
 /* ---------- Empty state ---------- */
