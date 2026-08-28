@@ -124,16 +124,18 @@ body{
   padding:18px 16px 0;
   box-shadow:
     inset 0 3px 6px rgba(0,0,0,.35),
-    inset 0 1px 0 rgba(255,255,255,.07),
+    inset 0 2px 0 rgba(255,255,255,.14),
     inset 10px 0 14px -8px rgba(0,0,0,.55),
     inset -10px 0 14px -8px rgba(0,0,0,.55),
+    inset 0 -10px 12px -6px rgba(0,0,0,.6),
     0 10px 0 -2px var(--wood-dark),
     0 14px 10px -4px rgba(0,0,0,.55);
   border-bottom:10px solid var(--wood-dark);
   border-left:5px solid var(--wood-dark);
   border-right:5px solid var(--wood-dark);
-  display:flex;flex-wrap:wrap;align-items:flex-end;gap:6px;
+  display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px;
   min-height:150px;
+  position:relative;
 }
 
 .spine{
@@ -171,8 +173,19 @@ body{
 .spine-relief{
   position:absolute;inset:0;z-index:1;pointer-events:none;border-radius:inherit;
   background:linear-gradient(90deg,
-    rgba(255,255,255,.22) 0%, rgba(255,255,255,.05) 6%, rgba(255,255,255,0) 14%,
-    rgba(0,0,0,0) 85%, rgba(0,0,0,.4) 100%);
+    rgba(255,255,255,.32) 0%, rgba(255,255,255,.1) 8%, rgba(255,255,255,0) 18%,
+    rgba(0,0,0,0) 82%, rgba(0,0,0,.5) 100%);
+}
+/* Nervures façon reliure cousue — seulement sur les tranches sans photo,
+   pour un rendu "vrai livre relié" plutôt qu'un simple bloc de couleur. */
+.spine:not(.has-spine-photo)::after{
+  content:'';position:absolute;left:10%;right:10%;z-index:1;pointer-events:none;
+  height:2px;background:rgba(0,0,0,.28);box-shadow:0 1px 0 rgba(255,255,255,.12);
+  top:34px;
+}
+.spine:not(.has-spine-photo) .spine-call::before{
+  content:'';position:absolute;left:-30%;right:-30%;top:-10px;height:2px;
+  background:rgba(0,0,0,.28);box-shadow:0 1px 0 rgba(255,255,255,.12);
 }
 .spine.has-spine-photo::before{
   content:'';position:absolute;inset:0;border-radius:inherit;z-index:1;
