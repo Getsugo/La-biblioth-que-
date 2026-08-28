@@ -247,7 +247,16 @@ function groupBooks(list){
 
 // Largeur "papier" fixe par rayon pour les tranches sans photo perso — un manga
 // réel est fin et uniforme, une BD ou un roman un peu plus large.
-const TYPE_SPINE_WIDTH = { manga: 34, bd: 46, livre: 40 };
+// Gabarit STRICT par rayon (largeur × hauteur) — appliqué à l'identique à toutes
+// les tranches d'un même rayon, qu'elles aient une photo perso ou non. Dans la
+// vraie vie, tous les tomes d'une collection font la même taille : on l'impose ici.
+const TYPE_SPINE_SIZE = {
+  manga: { w: 38, h: 200 },
+  bd:    { w: 22, h: 280 },
+  livre: { w: 44, h: 230 }
+};
+function spineSize(type){ return TYPE_SPINE_SIZE[type] || TYPE_SPINE_SIZE.manga; }
+function spineRatio(type){ const s = spineSize(type); return s.w / s.h; }
 
 function renderSpine(book, index){
   const el = document.createElement('div');
@@ -255,24 +264,9 @@ function renderSpine(book, index){
   if(!book.owned) el.classList.add('not-owned');
   el.style.setProperty('--spine-color', hashColor(book.series || book.title));
 
-  const baseWidth = TYPE_SPINE_WIDTH[book.type] || 38;
-
-  if(book.spinePhoto){
-    // Hauteur fixe pour l'alignement, largeur par défaut le temps que la vraie
-    // proportion de la photo soit connue (recalculée dans l'event 'load' ci-dessous).
-    el.style.height = '190px';
-    el.style.width = baseWidth + 'px';
-  } else {
-    // Largeur FIXE et uniforme par rayon (demande explicite : les mangas doivent
-    // tous avoir la même largeur fine, pas une largeur aléatoire ou une couverture
-    // API compressée). Seule la hauteur varie légèrement pour l'effet étagère vivant.
-    let seed = 0;
-    const key = book.id;
-    for(let i=0;i<key.length;i++){ seed = (seed*31 + key.charCodeAt(i)) >>> 0; }
-    const heightVar = 172 + (seed % 20); // 172–191px
-    el.style.height = heightVar + 'px';
-    el.style.width = baseWidth + 'px';
-  }
+  const size = spineSize(book.type);
+  el.style.width = size.w + 'px';
+  el.style.height = size.h + 'px';
   el.style.animationDelay = (Math.min(index,18) * 25) + 'ms';
 
   el.tabIndex = 0;
@@ -284,6 +278,8 @@ function renderSpine(book, index){
   // sur l'étagère. La couverture trouvée en ligne (Google Books / Open Library)
   // est un visuel de face, pas de tranche — l'utiliser ici la déformerait ou
   // donnerait une fausse tranche. Elle n'apparaît que dans la fiche détail.
+  // La photo remplit exactement le gabarit fixe du rayon (object-fit: cover) :
+  // aucune tranche photo ne sera jamais plus large qu'une autre du même rayon.
   if(book.spinePhoto){
     el.classList.add('has-spine-photo');
     const img = document.createElement('img');
@@ -291,14 +287,6 @@ function renderSpine(book, index){
     img.src = book.spinePhoto;
     img.alt = '';
     img.loading = 'lazy';
-    img.addEventListener('load', ()=>{
-      if(img.naturalWidth && img.naturalHeight){
-        const targetHeight = parseFloat(el.style.height) || 190;
-        let w = Math.round(targetHeight * (img.naturalWidth / img.naturalHeight));
-        w = Math.max(26, Math.min(70, w)); // garde une forme de tranche plausible, jamais large comme une couverture
-        el.style.width = w + 'px';
-      }
-    });
     img.addEventListener('error', ()=>{ el.classList.remove('has-spine-photo'); img.remove(); });
     el.appendChild(img);
   }
@@ -458,6 +446,7 @@ addCoverPhoto.addEventListener('change', async ()=>{
   if(!file) return;
   try{
     const dataUrl = await fileToDataUrl(file);
+    cropGuideRatio = spineRatio(addType.value);
     cropReturnModal = 'addModal';
     closeModal('addModal'); // évite d'empiler deux modales ouvertes en même temps
     openCropper(dataUrl, 'single', 'add');
@@ -658,6 +647,7 @@ document.getElementById('editCoverPhoto').addEventListener('change', async (e)=>
   if(!file) return;
   try{
     const dataUrl = await fileToDataUrl(file);
+    cropGuideRatio = spineRatio(document.getElementById('editType').value);
     cropReturnModal = 'detailModal';
     closeModal('detailModal'); // évite d'empiler deux modales ouvertes en même temps
     openCropper(dataUrl, 'single', 'edit');
@@ -900,6 +890,7 @@ let cropMode = 'single';     // 'single' | 'batch'
 let cropTargetField = null;  // 'add' | 'edit' (pour le mode single)
 let cropReturnModal = null;  // modale à rouvrir après fermeture du recadreur (évite l'empilement)
 let cropBoxes = [];          // { id, xPct, yPct, wPct, hPct, el }
+let cropGuideRatio = spineRatio('manga'); // ratio largeur/hauteur du gabarit du rayon ciblé
 let batchQueue = [];         // dataURLs en attente de saisie (mode batch)
 let batchIndex = 0;
 
@@ -907,6 +898,7 @@ const cropImageEl = document.getElementById('cropImage');
 const cropStageEl = document.getElementById('cropStage');
 const cropBoxesLayer = document.getElementById('cropBoxesLayer');
 const cropAddBoxBtn = document.getElementById('cropAddBox');
+const cropGuideOverlay = document.getElementById('cropGuideOverlay');
 
 // Ferme la modale de recadrage et rouvre proprement la modale d'où elle a été
 // ouverte (ajout ou détail), pour ne jamais avoir deux modales empilées en même temps.
@@ -919,6 +911,40 @@ function closeCropper(){
 }
 
 function clamp(v, min, max){ return Math.max(min, Math.min(max, v)); }
+
+// À partir d'une largeur en %, calcule la hauteur en % qui respecte le ratio du
+// gabarit choisi (largeur/hauteur du rayon), en s'appuyant sur les vraies
+// dimensions en pixels de la photo. Le cadre reste ainsi toujours aux bonnes
+// proportions, que ce soit pour la détection auto ou l'ajout manuel.
+function ratioBoxFromWidth(xPct, wPct, ratio){
+  const nw = cropImageEl.naturalWidth, nh = cropImageEl.naturalHeight;
+  if(!nw || !nh || !ratio) return { xPct, yPct: 4, wPct, hPct: 92 };
+  const boxWidthPx = (wPct/100) * nw;
+  const boxHeightPx = boxWidthPx / ratio;
+  let hPct = clamp((boxHeightPx/nh) * 100, 12, 96);
+  const yPct = clamp((100 - hPct) / 2, 1, 44);
+  return { xPct, yPct, wPct, hPct };
+}
+
+// Affiche un gabarit visuel (rectangle en pointillés) aux proportions exactes
+// du rayon sélectionné, pour guider la prise de photo/le cadrage à l'oeil.
+function updateCropGuideOverlay(){
+  if(cropMode !== 'single' || !cropGuideRatio){
+    cropGuideOverlay.hidden = true;
+    return;
+  }
+  const stageRect = cropStageEl.getBoundingClientRect();
+  if(!stageRect.width || !stageRect.height){ cropGuideOverlay.hidden = true; return; }
+  let h = stageRect.height * 0.84;
+  let w = h * cropGuideRatio;
+  if(w > stageRect.width * 0.92){
+    w = stageRect.width * 0.92;
+    h = w / cropGuideRatio;
+  }
+  cropGuideOverlay.style.width = w + 'px';
+  cropGuideOverlay.style.height = h + 'px';
+  cropGuideOverlay.hidden = false;
+}
 
 // Détecte automatiquement les limites entre tranches en repérant les
 // transitions de couleur/luminosité verticales (le bord visible entre deux
@@ -995,11 +1021,15 @@ function runAutoDetect(){
   cropBoxes.slice().forEach(b => removeCropBox(b.id));
   const segments = detectSpineBoundaries(cropImageEl);
   if(segments.length >= 2){
-    segments.forEach(seg => addCropBox(seg.xPct, 2, seg.wPct, 96));
+    segments.forEach(seg => {
+      const box = ratioBoxFromWidth(seg.xPct, seg.wPct, cropGuideRatio);
+      addCropBox(box.xPct, box.yPct, box.wPct, box.hPct);
+    });
     document.getElementById('cropHint').textContent =
       `${segments.length} tranche(s) détectée(s) automatiquement — ajuste, supprime (✕) ou ajoute un cadre si besoin.`;
   } else {
-    addCropBox(4, 4, 14, 92);
+    const box = ratioBoxFromWidth(4, 14, cropGuideRatio);
+    addCropBox(box.xPct, box.yPct, box.wPct, box.hPct);
     document.getElementById('cropHint').textContent =
       "Détection automatique peu concluante sur cette photo — place les cadres à la main (« + Ajouter une tranche »).";
   }
@@ -1017,6 +1047,7 @@ function openCropper(dataUrl, mode, targetField){
   document.getElementById('cropAutoBtn').hidden = false;
 
   cropImageEl.onload = () => {
+    updateCropGuideOverlay();
     document.getElementById('cropHint').textContent = 'Détection automatique en cours…';
     if(mode === 'batch'){
       runAutoDetect();
@@ -1030,8 +1061,8 @@ function openCropper(dataUrl, mode, targetField){
 }
 
 // Recadrage auto pour une photo d'un seul livre : cherche le plus large segment
-// contrasté (probablement le livre lui-même sur un fond différent) et l'utilise
-// comme cadre de départ, que l'utilisateur peut ensuite affiner.
+// contrasté (probablement le livre lui-même sur un fond différent), l'utilise
+// comme cadre de départ en respectant le ratio du gabarit du rayon sélectionné.
 function runSingleAutoDetect(){
   cropBoxes.slice().forEach(b => removeCropBox(b.id));
   const segments = detectSpineBoundaries(cropImageEl);
@@ -1039,13 +1070,17 @@ function runSingleAutoDetect(){
   if(usable.length >= 1){
     const best = usable.reduce((a,b) => (b.wPct > a.wPct ? b : a), usable[0]);
     const pad = best.wPct * 0.06;
-    addCropBox(Math.max(0, best.xPct - pad), 3, Math.min(100, best.wPct + pad*2), 94);
+    const xPct = Math.max(0, best.xPct - pad);
+    const wPct = Math.min(100 - xPct, best.wPct + pad*2);
+    const box = ratioBoxFromWidth(xPct, wPct, cropGuideRatio);
+    addCropBox(box.xPct, box.yPct, box.wPct, box.hPct);
     document.getElementById('cropHint').textContent =
-      "Cadre ajusté automatiquement — affine-le si besoin (glisse un coin), ou relance la détection.";
+      "Cadre ajusté automatiquement au gabarit du rayon — affine-le si besoin (glisse un coin), ou relance la détection.";
   } else {
-    addCropBox(10, 5, 80, 90);
+    const box = ratioBoxFromWidth(10, 80, cropGuideRatio);
+    addCropBox(box.xPct, box.yPct, box.wPct, box.hPct);
     document.getElementById('cropHint').textContent =
-      "Détection automatique peu concluante — ajuste le cadre à la main (coins dorés).";
+      "Détection automatique peu concluante — ajuste le cadre à la main (coins dorés), le pointillé montre les proportions du rayon.";
   }
 }
 
@@ -1139,7 +1174,8 @@ cropAddBoxBtn.addEventListener('click', ()=>{
   // Place la nouvelle tranche juste à droite de la dernière, comme sur une étagère
   const last = cropBoxes[cropBoxes.length - 1];
   const x = last ? clamp(last.xPct + last.wPct + 1, 0, 86) : 4;
-  addCropBox(x, 4, 14, 92);
+  const box = ratioBoxFromWidth(x, 14, cropGuideRatio);
+  addCropBox(box.xPct, box.yPct, box.wPct, box.hPct);
 });
 
 document.getElementById('cropAutoBtn').addEventListener('click', ()=>{
@@ -1227,6 +1263,7 @@ document.getElementById('batchPhotoInput').addEventListener('change', async (e)=
   if(!file) return;
   try{
     const dataUrl = await fileToDataUrl(file);
+    cropGuideRatio = spineRatio('manga'); // rayon le plus courant pour une rangée entière
     cropReturnModal = null; // le mode lot ne part d'aucune modale déjà ouverte
     openCropper(dataUrl, 'batch', null);
   }catch(err){

@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
@@ -67,6 +67,7 @@
     <p class="scan-hint" id="cropHint">Ajuste le cadre (coins) pour ne garder que la tranche du livre.</p>
     <div class="crop-stage" id="cropStage">
       <img id="cropImage" alt="" draggable="false">
+      <div id="cropGuideOverlay" class="crop-guide-overlay" hidden></div>
       <div id="cropBoxesLayer" class="crop-boxes-layer"></div>
     </div>
     <button id="cropAddBox" class="btn-ghost" type="button" hidden>+ Ajouter une tranche</button>
@@ -237,10 +238,10 @@
         <input type="file" id="importData" accept="application/json" hidden>
       </label>
     </div>
-    <p class="app-version">Version de l'app : v15</p>
+    <p class="app-version">Version de l'app : v16</p>
   </div>
 </div>
 
-<script src="app.js?v=14"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>
