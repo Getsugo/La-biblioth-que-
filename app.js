@@ -7,9 +7,24 @@ function loadBooks(){
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    // Rétrocompatibilité : les livres enregistrés avant l'ajout du statut
-    // "possédé / à acquérir" n'ont pas de champ `owned` — on les considère possédés.
-    return parsed.map(b => ({ ...b, owned: b.owned !== false }));
+    return parsed.map(b => {
+      // Rétrocompatibilité : avant, un seul champ `cover` servait à la fois pour
+      // la couverture (API/URL) et pour une photo perso de tranche. Une photo
+      // perso est TOUJOURS une data URL (jamais une URL http), donc on peut
+      // migrer automatiquement et sans perte vers les deux champs séparés.
+      let cover = b.cover || '';
+      let spinePhoto = b.spinePhoto || '';
+      if(!spinePhoto && cover.indexOf('data:') === 0){
+        spinePhoto = cover;
+        cover = '';
+      }
+      return {
+        ...b,
+        owned: b.owned !== false, // absent = possédé (livres enregistrés avant ce statut)
+        cover,
+        spinePhoto
+      };
+    });
   }catch(e){
     console.warn('Lecture localStorage échouée', e);
     return [];
@@ -230,27 +245,33 @@ function groupBooks(list){
   return groups;
 }
 
+// Largeur "papier" fixe par rayon pour les tranches sans photo perso — un manga
+// réel est fin et uniforme, une BD ou un roman un peu plus large.
+const TYPE_SPINE_WIDTH = { manga: 34, bd: 46, livre: 40 };
+
 function renderSpine(book, index){
   const el = document.createElement('div');
   el.className = 'spine';
   if(!book.owned) el.classList.add('not-owned');
   el.style.setProperty('--spine-color', hashColor(book.series || book.title));
 
-  if(book.cover){
+  const baseWidth = TYPE_SPINE_WIDTH[book.type] || 38;
+
+  if(book.spinePhoto){
     // Hauteur fixe pour l'alignement, largeur par défaut le temps que la vraie
-    // proportion de la photo soit connue (recalculée dans onImageLoad ci-dessous).
+    // proportion de la photo soit connue (recalculée dans l'event 'load' ci-dessous).
     el.style.height = '190px';
-    el.style.width = '52px';
+    el.style.width = baseWidth + 'px';
   } else {
-    // Petite variation de hauteur/largeur par livre (effet étagère vivant),
-    // uniquement pour les tranches abstraites (couleur + texte, sans photo).
+    // Largeur FIXE et uniforme par rayon (demande explicite : les mangas doivent
+    // tous avoir la même largeur fine, pas une largeur aléatoire ou une couverture
+    // API compressée). Seule la hauteur varie légèrement pour l'effet étagère vivant.
     let seed = 0;
     const key = book.id;
     for(let i=0;i<key.length;i++){ seed = (seed*31 + key.charCodeAt(i)) >>> 0; }
-    const heightVar = 170 + (seed % 24); // 170–193px
-    const widthVar = 40 + (seed % 10);   // 40–49px
+    const heightVar = 172 + (seed % 20); // 172–191px
     el.style.height = heightVar + 'px';
-    el.style.width = widthVar + 'px';
+    el.style.width = baseWidth + 'px';
   }
   el.style.animationDelay = (Math.min(index,18) * 25) + 'ms';
 
@@ -259,25 +280,26 @@ function renderSpine(book, index){
   const statusLabel = !book.owned ? ', à acquérir' : (book.read ? ', lu' : ', à lire');
   el.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}${statusLabel}`);
 
-  // Quand une couverture existe, on l'affiche en plein format sur la tranche.
-  // La largeur de la tranche est ajustée à la vraie proportion de l'image une
-  // fois chargée, pour que la photo remplisse tout le bloc sans bande de couleur.
-  if(book.cover){
-    el.classList.add('has-cover');
+  // IMPORTANT : seule une vraie photo de tranche prise par l'utilisateur s'affiche
+  // sur l'étagère. La couverture trouvée en ligne (Google Books / Open Library)
+  // est un visuel de face, pas de tranche — l'utiliser ici la déformerait ou
+  // donnerait une fausse tranche. Elle n'apparaît que dans la fiche détail.
+  if(book.spinePhoto){
+    el.classList.add('has-spine-photo');
     const img = document.createElement('img');
-    img.className = 'spine-cover-img';
-    img.src = book.cover;
+    img.className = 'spine-photo-img';
+    img.src = book.spinePhoto;
     img.alt = '';
     img.loading = 'lazy';
     img.addEventListener('load', ()=>{
       if(img.naturalWidth && img.naturalHeight){
         const targetHeight = parseFloat(el.style.height) || 190;
         let w = Math.round(targetHeight * (img.naturalWidth / img.naturalHeight));
-        w = Math.max(34, Math.min(96, w)); // garde une forme de tranche plausible
+        w = Math.max(26, Math.min(70, w)); // garde une forme de tranche plausible, jamais large comme une couverture
         el.style.width = w + 'px';
       }
     });
-    img.addEventListener('error', ()=>{ el.classList.remove('has-cover'); img.remove(); });
+    img.addEventListener('error', ()=>{ el.classList.remove('has-spine-photo'); img.remove(); });
     el.appendChild(img);
   }
 
@@ -380,8 +402,11 @@ const addPublisher = document.getElementById('addPublisher');
 const addType = document.getElementById('addType');
 const addCoverUrl = document.getElementById('addCoverUrl');
 const manualSearchLink = document.getElementById('manualSearchLink');
+const addSpinePhotoImg = document.getElementById('addSpinePhotoImg');
+const addSpinePhotoPlaceholder = document.getElementById('addSpinePhotoPlaceholder');
 
 let pendingSeries = '';
+let pendingSpinePhoto = ''; // photo perso de la tranche (jamais confondue avec la couverture API)
 
 function updateAddCoverPreview(){
   const url = addCoverUrl.value.trim();
@@ -395,6 +420,24 @@ function updateAddCoverPreview(){
   }
 }
 addCoverUrl.addEventListener('input', updateAddCoverPreview);
+
+function updateAddSpinePreview(){
+  const btn = document.getElementById('addSpinePhotoRemove');
+  if(pendingSpinePhoto){
+    addSpinePhotoImg.src = pendingSpinePhoto;
+    addSpinePhotoImg.hidden = false;
+    addSpinePhotoPlaceholder.hidden = true;
+    btn.hidden = false;
+  } else {
+    addSpinePhotoImg.hidden = true;
+    addSpinePhotoPlaceholder.hidden = false;
+    btn.hidden = true;
+  }
+}
+document.getElementById('addSpinePhotoRemove').addEventListener('click', ()=>{
+  pendingSpinePhoto = '';
+  updateAddSpinePreview();
+});
 
 document.getElementById('addNotOwned').addEventListener('change', (e)=>{
   document.getElementById('addCoverSection').classList.toggle('is-disabled', e.target.checked);
@@ -457,6 +500,8 @@ searchForm.addEventListener('submit', async (e)=>{
   addCoverUrl.value = (result && !result.failed) ? result.cover || '' : '';
   addType.value = existingSeriesType(title) || ((result && !result.failed && result.guessedType) ? result.guessedType : (lastUsedType || 'manga'));
   document.getElementById('addNotOwned').checked = false;
+  pendingSpinePhoto = '';
+  updateAddSpinePreview();
   updateAddCoverPreview();
 
   const q = encodeURIComponent(`${title} ${volume != null ? 'tome '+volume : ''} couverture`.trim());
@@ -495,7 +540,8 @@ document.getElementById('confirmAdd').addEventListener('click', ()=>{
     author: addAuthor.value.trim(),
     publisher: addPublisher.value.trim(),
     type: addType.value,
-    cover: notOwned ? '' : addCoverUrl.value.trim(),
+    cover: notOwned ? '' : addCoverUrl.value.trim(),       // couverture API/URL — fiche détail uniquement
+    spinePhoto: notOwned ? '' : pendingSpinePhoto,          // vraie photo de tranche — étagère uniquement
     read: false,
     owned: !notOwned,
     addedAt: new Date().toISOString()
@@ -504,6 +550,7 @@ document.getElementById('confirmAdd').addEventListener('click', ()=>{
   books.push(book);
   saveBooks(books);
   render();
+  pendingSpinePhoto = '';
 
   const inBatch = batchQueue.length > 0 && batchIndex < batchQueue.length;
   if(inBatch){
@@ -533,6 +580,7 @@ document.getElementById('cancelAdd').addEventListener('click', ()=>{
   }
   document.getElementById('batchProgress').hidden = true;
   batchQueue = [];
+  pendingSpinePhoto = '';
   closeModal('addModal');
 });
 
@@ -547,8 +595,9 @@ function openDetail(id){
 
   const coverImg = document.getElementById('detailCover');
   const coverPh = document.getElementById('detailCoverPlaceholder');
-  if(book.cover){
-    coverImg.src = book.cover;
+  const detailImgSrc = book.cover || book.spinePhoto || '';
+  if(detailImgSrc){
+    coverImg.src = detailImgSrc;
     coverImg.hidden = false;
     coverPh.hidden = true;
   } else {
@@ -571,6 +620,8 @@ function openDetail(id){
   document.getElementById('editPanel').hidden = true;
   document.getElementById('editType').value = book.type;
   document.getElementById('editCoverUrl').value = book.cover || '';
+  pendingEditSpinePhoto = book.spinePhoto || '';
+  updateEditSpinePreview();
 
   openModal('detailModal');
 }
@@ -578,6 +629,28 @@ function openDetail(id){
 document.getElementById('toggleEdit').addEventListener('click', ()=>{
   const panel = document.getElementById('editPanel');
   panel.hidden = !panel.hidden;
+});
+
+let pendingEditSpinePhoto = '';
+
+function updateEditSpinePreview(){
+  const img = document.getElementById('editSpinePhotoImg');
+  const ph = document.getElementById('editSpinePhotoPlaceholder');
+  const btn = document.getElementById('editSpinePhotoRemove');
+  if(pendingEditSpinePhoto){
+    img.src = pendingEditSpinePhoto;
+    img.hidden = false;
+    ph.hidden = true;
+    btn.hidden = false;
+  } else {
+    img.hidden = true;
+    ph.hidden = false;
+    btn.hidden = true;
+  }
+}
+document.getElementById('editSpinePhotoRemove').addEventListener('click', ()=>{
+  pendingEditSpinePhoto = '';
+  updateEditSpinePreview();
 });
 
 document.getElementById('editCoverPhoto').addEventListener('change', async (e)=>{
@@ -599,6 +672,7 @@ document.getElementById('saveEdit').addEventListener('click', ()=>{
   if(!book) return;
   book.type = document.getElementById('editType').value;
   book.cover = document.getElementById('editCoverUrl').value.trim();
+  book.spinePhoto = pendingEditSpinePhoto;
   saveBooks(books);
   render();
   openDetail(book.id); // rafraîchit l'affichage de la fiche avec les nouvelles valeurs
@@ -762,6 +836,8 @@ async function handleIsbnScan(isbn){
     addCoverUrl.value = cover;
     addType.value = existingSeriesType(series) || guessedType;
     document.getElementById('addNotOwned').checked = false;
+    pendingSpinePhoto = '';
+    updateAddSpinePreview();
     updateAddCoverPreview();
 
     searchStatus.textContent = cover
@@ -1095,19 +1171,20 @@ document.getElementById('cropConfirm').addEventListener('click', ()=>{
   if(cropBoxes.length === 0){ closeCropper(); return; }
 
   if(cropMode === 'single'){
-    const dataUrl = cropRegionToDataUrl(cropImageEl, cropBoxes[0], 500);
+    const dataUrl = cropRegionToDataUrl(cropImageEl, cropBoxes[0], 400);
     if(cropTargetField === 'add'){
-      addCoverUrl.value = dataUrl;
-      updateAddCoverPreview();
-      searchStatus.textContent = 'Photo recadrée ajoutée comme couverture.';
+      pendingSpinePhoto = dataUrl;
+      updateAddSpinePreview();
+      searchStatus.textContent = 'Photo de tranche ajoutée — elle sera affichée sur l\'étagère.';
     } else if(cropTargetField === 'edit'){
-      document.getElementById('editCoverUrl').value = dataUrl;
+      pendingEditSpinePhoto = dataUrl;
+      updateEditSpinePreview();
     }
     closeCropper();
   } else {
     // Ordonne les tranches de gauche à droite, comme elles apparaissent sur l'étagère
     const ordered = cropBoxes.slice().sort((a,b) => a.xPct - b.xPct);
-    batchQueue = ordered.map(box => cropRegionToDataUrl(cropImageEl, box, 500));
+    batchQueue = ordered.map(box => cropRegionToDataUrl(cropImageEl, box, 400));
     batchIndex = 0;
     closeCropper();
     startBatchStep();
@@ -1129,11 +1206,13 @@ function startBatchStep(){
   addVolume.value = '';
   addAuthor.value = '';
   addPublisher.value = '';
-  addCoverUrl.value = batchQueue[batchIndex];
+  addCoverUrl.value = '';
+  pendingSpinePhoto = batchQueue[batchIndex];
   addType.value = lastUsedType || 'manga';
   document.getElementById('addNotOwned').checked = false;
   pendingSeries = '';
   updateAddCoverPreview();
+  updateAddSpinePreview();
 
   openModal('addModal');
   addTitle.focus();

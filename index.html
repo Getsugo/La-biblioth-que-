@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
@@ -85,10 +85,6 @@
     <h2 class="modal-title">Confirmer l'entrée au catalogue</h2>
     <p id="batchProgress" class="batch-progress" hidden></p>
     <div class="add-preview">
-      <div class="add-cover-wrap">
-        <img id="addCoverImg" class="add-cover" alt="" hidden>
-        <div id="addCoverPlaceholder" class="add-cover-placeholder">Pas de couverture trouvée</div>
-      </div>
       <div class="add-fields">
         <label>Titre de la série
           <input id="addTitle" type="text">
@@ -113,16 +109,40 @@
           <input type="checkbox" id="addNotOwned">
           Je ne l'ai pas encore (à acquérir)
         </label>
+
         <div id="addCoverSection" class="cover-section">
-          <label>URL de couverture (optionnel)
-            <input id="addCoverUrl" type="text" placeholder="https://…">
-          </label>
-          <label class="photo-btn">
-            📷 Prendre en photo la tranche/couverture
-            <input type="file" id="addCoverPhoto" accept="image/*" capture="environment" hidden>
-          </label>
-          <a id="manualSearchLink" class="manual-search-link" href="#" target="_blank" rel="noopener">🔍 Chercher la couverture sur Google Images</a>
+          <div class="sub-section">
+            <p class="sub-section-title">🖼️ Couverture <span>— façade, visible uniquement dans la fiche détail</span></p>
+            <div class="mini-preview-row">
+              <div class="mini-preview-wrap">
+                <img id="addCoverImg" class="mini-preview" alt="" hidden>
+                <div id="addCoverPlaceholder" class="mini-preview-placeholder">Aucune</div>
+              </div>
+              <div class="mini-preview-fields">
+                <input id="addCoverUrl" type="text" placeholder="URL de couverture (optionnel)">
+                <a id="manualSearchLink" class="manual-search-link" href="#" target="_blank" rel="noopener">🔍 Chercher sur Google Images</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="sub-section">
+            <p class="sub-section-title">📚 Photo de la tranche <span>— affichée sur l'étagère</span></p>
+            <div class="mini-preview-row">
+              <div class="mini-preview-wrap">
+                <img id="addSpinePhotoImg" class="mini-preview" alt="" hidden>
+                <div id="addSpinePhotoPlaceholder" class="mini-preview-placeholder">Aucune</div>
+              </div>
+              <div class="mini-preview-fields">
+                <label class="photo-btn">
+                  📷 Prendre en photo la tranche
+                  <input type="file" id="addCoverPhoto" accept="image/*" capture="environment" hidden>
+                </label>
+                <button type="button" id="addSpinePhotoRemove" class="btn-ghost btn-small" hidden>🗑 Retirer la photo</button>
+              </div>
+            </div>
+          </div>
         </div>
+
         <details class="search-debug">
           <summary>Détails techniques de la recherche</summary>
           <pre id="searchDebugContent"></pre>
@@ -171,13 +191,29 @@
               <option value="livre">Livre</option>
             </select>
           </label>
-          <label>URL de couverture
-            <input id="editCoverUrl" type="text" placeholder="https://…">
-          </label>
-          <label class="photo-btn">
-            📷 Prendre en photo la tranche/couverture
-            <input type="file" id="editCoverPhoto" accept="image/*" capture="environment" hidden>
-          </label>
+
+          <div class="sub-section">
+            <p class="sub-section-title">🖼️ Couverture <span>— façade, visible uniquement ici</span></p>
+            <input id="editCoverUrl" type="text" placeholder="URL de couverture (optionnel)" aria-label="URL de couverture">
+          </div>
+
+          <div class="sub-section">
+            <p class="sub-section-title">📚 Photo de la tranche <span>— affichée sur l'étagère</span></p>
+            <div class="mini-preview-row">
+              <div class="mini-preview-wrap">
+                <img id="editSpinePhotoImg" class="mini-preview" alt="" hidden>
+                <div id="editSpinePhotoPlaceholder" class="mini-preview-placeholder">Aucune</div>
+              </div>
+              <div class="mini-preview-fields">
+                <label class="photo-btn">
+                  📷 Prendre/changer la photo
+                  <input type="file" id="editCoverPhoto" accept="image/*" capture="environment" hidden>
+                </label>
+                <button type="button" id="editSpinePhotoRemove" class="btn-ghost btn-small" hidden>🗑 Retirer la photo</button>
+              </div>
+            </div>
+          </div>
+
           <button id="saveEdit" class="btn-primary">Enregistrer</button>
         </div>
         <div class="modal-actions">
@@ -201,10 +237,10 @@
         <input type="file" id="importData" accept="application/json" hidden>
       </label>
     </div>
-    <p class="app-version">Version de l'app : v13</p>
+    <p class="app-version">Version de l'app : v14</p>
   </div>
 </div>
 
-<script src="app.js?v=13"></script>
+<script src="app.js?v=14"></script>
 </body>
 </html>
