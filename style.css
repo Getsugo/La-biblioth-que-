@@ -105,37 +105,81 @@ body{
 }
 .tab.active{background:var(--gold);color:var(--ink);border-color:var(--gold);font-weight:bold;}
 
-/* ---------- Library / shelves ---------- */
-.library{padding:0 20px;display:flex;flex-direction:column;gap:14px;}
+/* ---------- Library / meuble bibliothèque ---------- */
 
-.shelf-section{margin-bottom:6px;}
+/* Le meuble : cadre en bois épais façon tasseaux, comme une vraie bibliothèque
+   posée contre le mur — bordures en relief + ombre portée profonde au sol. */
+.library{
+  margin:0 20px;padding:14px 14px 18px;
+  display:flex;flex-direction:column;gap:22px;
+  background:linear-gradient(180deg, var(--wood-dark) 0%, #3a2113 100%);
+  border-radius:8px;
+  border:1px solid #2a170d;
+  box-shadow:
+    inset 0 2px 0 rgba(255,255,255,.12),
+    inset 0 0 0 3px rgba(0,0,0,.3),
+    inset 8px 0 16px -6px rgba(0,0,0,.7),
+    inset -8px 0 16px -6px rgba(0,0,0,.7),
+    0 2px 0 rgba(255,255,255,.05),
+    0 22px 30px -10px rgba(0,0,0,.75),
+    0 4px 0 #2a170d;
+}
+.library[hidden]{display:none;}
+
+.shelf-section{margin-bottom:0;}
 .shelf-heading{
   font-family:var(--font-display);font-size:1.1rem;color:var(--gold);
-  margin:0 0 10px 4px;letter-spacing:.03em;
+  margin:0 0 10px 6px;letter-spacing:.03em;
   display:flex;align-items:baseline;gap:8px;
+  text-shadow:0 1px 2px rgba(0,0,0,.6);
 }
 .shelf-heading .count{font-size:.75rem;color:var(--ink-soft);font-family:var(--font-mono);}
 
+/* La niche : fond texturé en lattes verticales + halo de lumière chaude en haut
+   + ombres internes profondes façon "creux de meuble" dans lequel reposent les
+   livres. Un ::after simule la planche physique (chant clair biseauté + ombre
+   portée en dessous) séparée visuellement du fond de la niche. */
 .shelf-plank{
   background:
-    repeating-linear-gradient(90deg, var(--wood) 0 40px, var(--wood-grain) 40px 42px),
+    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(255,205,120,.16) 0%, rgba(255,205,120,0) 70%),
+    repeating-linear-gradient(90deg,
+      var(--wood) 0 34px,
+      var(--wood-grain) 34px 38px,
+      var(--wood) 38px 72px,
+      var(--wood-grain) 72px 76px
+    ),
     var(--wood);
-  border-radius:6px 6px 2px 2px;
-  padding:18px 16px 0;
+  border-radius:4px 4px 0 0;
+  padding:22px 14px 0;
   box-shadow:
-    inset 0 3px 6px rgba(0,0,0,.35),
-    inset 0 2px 0 rgba(255,255,255,.14),
-    inset 10px 0 14px -8px rgba(0,0,0,.55),
-    inset -10px 0 14px -8px rgba(0,0,0,.55),
-    inset 0 -10px 12px -6px rgba(0,0,0,.6),
-    0 10px 0 -2px var(--wood-dark),
-    0 14px 10px -4px rgba(0,0,0,.55);
-  border-bottom:10px solid var(--wood-dark);
-  border-left:5px solid var(--wood-dark);
-  border-right:5px solid var(--wood-dark);
+    inset 0 12px 22px -4px rgba(0,0,0,.65),
+    inset 0 -4px 6px rgba(0,0,0,.35),
+    inset 14px 0 20px -10px rgba(0,0,0,.7),
+    inset -14px 0 20px -10px rgba(0,0,0,.7);
+  border-left:4px solid var(--wood-dark);
+  border-right:4px solid var(--wood-dark);
   display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px;
   min-height:150px;
   position:relative;
+  z-index:1;
+}
+
+/* La planche elle-même : chant avant clair et biseauté, sur laquelle les livres
+   sont posés, avec sa propre ombre projetée vers le bas (sur la niche suivante
+   ou le socle du meuble). */
+.shelf-plank::after{
+  content:'';
+  position:relative;
+  display:block;
+  width:100%;
+  height:14px;
+  margin-top:10px;
+  background:linear-gradient(180deg, #b98a54 0%, var(--wood-light) 35%, var(--wood) 75%, var(--wood-dark) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.5),
+    inset 0 -2px 3px rgba(0,0,0,.4),
+    0 8px 10px -3px rgba(0,0,0,.65);
+  border-radius:0 0 3px 3px;
 }
 
 .spine{
@@ -145,8 +189,8 @@ body{
   background:var(--spine-color);
   border-radius:3px 3px 1px 1px;
   box-shadow:
-    2px 0 3px -1px rgba(0,0,0,.5),
-    0 3px 4px rgba(0,0,0,.4),
+    3px 0 6px -1px rgba(0,0,0,.6),
+    0 6px 6px -1px rgba(0,0,0,.55),
     inset 0 0 0 1px rgba(255,255,255,.06);
   cursor:pointer;
   display:flex;flex-direction:column;align-items:center;

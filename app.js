@@ -334,8 +334,10 @@ function render(){
   const filtered = activeFilter === 'tous' ? books : books.filter(b=>b.type===activeFilter);
 
   libraryEl.innerHTML = '';
-  emptyState.hidden = filtered.length > 0;
-  if(filtered.length === 0) return;
+  const isEmpty = filtered.length === 0;
+  emptyState.hidden = !isEmpty;
+  libraryEl.hidden = isEmpty; // évite d'afficher le cadre du meuble vide
+  if(isEmpty) return;
 
   const sections = activeFilter === 'tous'
     ? [
