@@ -107,79 +107,67 @@ body{
 
 /* ---------- Library / meuble bibliothèque ---------- */
 
-/* Le meuble : cadre en bois épais façon tasseaux, comme une vraie bibliothèque
-   posée contre le mur — bordures en relief + ombre portée profonde au sol. */
+/* Le mur de fond : dégradé de bois vertical qui court derrière toutes les
+   étagères, en pleine largeur (pas de marge latérale = pas d'effet "carte"). */
 .library{
-  margin:0 20px;padding:14px 14px 18px;
-  display:flex;flex-direction:column;gap:22px;
-  background:linear-gradient(180deg, var(--wood-dark) 0%, #3a2113 100%);
-  border-radius:8px;
-  border:1px solid #2a170d;
-  box-shadow:
-    inset 0 2px 0 rgba(255,255,255,.12),
-    inset 0 0 0 3px rgba(0,0,0,.3),
-    inset 8px 0 16px -6px rgba(0,0,0,.7),
-    inset -8px 0 16px -6px rgba(0,0,0,.7),
-    0 2px 0 rgba(255,255,255,.05),
-    0 22px 30px -10px rgba(0,0,0,.75),
-    0 4px 0 #2a170d;
+  margin:0;padding:10px 0 24px;
+  display:flex;flex-direction:column;gap:0;
+  background:linear-gradient(180deg, #3a2113 0%, var(--wall) 100%);
 }
 .library[hidden]{display:none;}
 
-.shelf-section{margin-bottom:0;}
+.shelf-section{
+  position:relative;
+  padding:20px 20px 0;
+}
 .shelf-heading{
   font-family:var(--font-display);font-size:1.1rem;color:var(--gold);
-  margin:0 0 10px 6px;letter-spacing:.03em;
+  margin:0 0 10px 0;letter-spacing:.03em;
   display:flex;align-items:baseline;gap:8px;
   text-shadow:0 1px 2px rgba(0,0,0,.6);
 }
 .shelf-heading .count{font-size:.75rem;color:var(--ink-soft);font-family:var(--font-mono);}
 
-/* La niche : fond texturé en lattes verticales + halo de lumière chaude en haut
-   + ombres internes profondes façon "creux de meuble" dans lequel reposent les
-   livres. Un ::after simule la planche physique (chant clair biseauté + ombre
-   portée en dessous) séparée visuellement du fond de la niche. */
+/* La niche : PAS de boîte fermée — la texture de bois déborde en pleine largeur
+   (margin négative annulant le padding de la section) pour lire comme une vraie
+   planche continue plutôt qu'un cadre rectangulaire isolé. Vrai grain de bois en
+   plusieurs couches de dégradés (jamais une couleur plate), + halo de lumière
+   chaude en haut, + ombre interne profonde façon creux de meuble. */
 .shelf-plank{
+  margin:0 -20px;
+  padding:22px 20px 0;
   background:
-    radial-gradient(ellipse 70% 55% at 50% 0%, rgba(255,205,120,.16) 0%, rgba(255,205,120,0) 70%),
+    radial-gradient(ellipse 70% 50% at 50% 0%, rgba(255,205,120,.16) 0%, rgba(255,205,120,0) 70%),
     repeating-linear-gradient(90deg,
-      var(--wood) 0 34px,
-      var(--wood-grain) 34px 38px,
-      var(--wood) 38px 72px,
-      var(--wood-grain) 72px 76px
+      rgba(0,0,0,.18) 0 2px,
+      transparent 2px 44px,
+      rgba(255,255,255,.05) 44px 46px,
+      transparent 46px 90px
     ),
-    var(--wood);
-  border-radius:4px 4px 0 0;
-  padding:22px 14px 0;
+    linear-gradient(90deg,
+      var(--wood) 0%, var(--wood-light) 10%, var(--wood) 24%,
+      var(--wood-grain) 48%, var(--wood) 68%, var(--wood-light) 84%, var(--wood) 100%);
   box-shadow:
-    inset 0 12px 22px -4px rgba(0,0,0,.65),
-    inset 0 -4px 6px rgba(0,0,0,.35),
-    inset 14px 0 20px -10px rgba(0,0,0,.7),
-    inset -14px 0 20px -10px rgba(0,0,0,.7);
-  border-left:4px solid var(--wood-dark);
-  border-right:4px solid var(--wood-dark);
+    inset 0 16px 26px -6px rgba(0,0,0,.7),
+    inset 0 -6px 10px -4px rgba(0,0,0,.4);
   display:flex;flex-wrap:wrap;align-items:flex-end;gap:2px;
   min-height:150px;
   position:relative;
-  z-index:1;
 }
 
-/* La planche elle-même : chant avant clair et biseauté, sur laquelle les livres
-   sont posés, avec sa propre ombre projetée vers le bas (sur la niche suivante
-   ou le socle du meuble). */
+/* La planche physique : chant clair biseauté qui déborde lui aussi en pleine
+   largeur, avec une ombre TRÈS marquée projetée dessous (planche continue qui
+   traverse l'écran, pas un socle de carte). */
 .shelf-plank::after{
   content:'';
-  position:relative;
   display:block;
-  width:100%;
-  height:14px;
-  margin-top:10px;
-  background:linear-gradient(180deg, #b98a54 0%, var(--wood-light) 35%, var(--wood) 75%, var(--wood-dark) 100%);
+  height:15px;
+  margin:10px -20px 0;
+  background:linear-gradient(180deg, #c99a63 0%, var(--wood-light) 32%, var(--wood) 72%, var(--wood-dark) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.5),
+    inset 0 1px 0 rgba(255,255,255,.55),
     inset 0 -2px 3px rgba(0,0,0,.4),
-    0 8px 10px -3px rgba(0,0,0,.65);
-  border-radius:0 0 3px 3px;
+    0 12px 15px -3px rgba(0,0,0,.7);
 }
 
 .spine{
@@ -190,16 +178,23 @@ body{
   border-radius:3px 3px 1px 1px;
   box-shadow:
     3px 0 6px -1px rgba(0,0,0,.6),
-    0 6px 6px -1px rgba(0,0,0,.55),
     inset 0 0 0 1px rgba(255,255,255,.06);
   cursor:pointer;
   display:flex;flex-direction:column;align-items:center;
   padding:10px 0 8px;
   position:relative;
-  overflow:hidden;
   transition:transform .15s ease, box-shadow .15s ease, opacity .15s ease;
   flex-shrink:0;
   animation:spine-in .35s ease backwards;
+}
+/* Ombre de contact au sol : ellipse floutée projetée sur la planche, juste sous
+   le livre — non rognée par la tranche (overflow visible) puisqu'elle doit
+   déborder sur le bois en dessous. */
+.spine::after{
+  content:'';
+  position:absolute;left:8%;right:8%;bottom:-5px;height:8px;z-index:0;
+  background:radial-gradient(ellipse, rgba(0,0,0,.55) 0%, rgba(0,0,0,0) 75%);
+  pointer-events:none;
 }
 @keyframes spine-in{
   from{ transform:translateY(14px); opacity:0; }
@@ -222,7 +217,7 @@ body{
 }
 /* Nervures façon reliure cousue — seulement sur les tranches sans photo,
    pour un rendu "vrai livre relié" plutôt qu'un simple bloc de couleur. */
-.spine:not(.has-spine-photo)::after{
+.spine:not(.has-spine-photo)::before{
   content:'';position:absolute;left:10%;right:10%;z-index:1;pointer-events:none;
   height:2px;background:rgba(0,0,0,.28);box-shadow:0 1px 0 rgba(255,255,255,.12);
   top:34px;
