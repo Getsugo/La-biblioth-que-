@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
@@ -33,14 +33,21 @@
 <input type="file" id="batchPhotoInput" accept="image/*" hidden>
 <p id="searchStatus" class="search-status" aria-live="polite"></p>
 
-<nav class="tabs" id="tabs">
-  <button class="tab active" data-filter="tous">Toute la collection</button>
-  <button class="tab" data-filter="manga">Mangas</button>
-  <button class="tab" data-filter="bd">BD</button>
-  <button class="tab" data-filter="livre">Livres</button>
-</nav>
+<div class="filter-row">
+  <nav class="tabs" id="tabs">
+    <button class="tab active" data-filter="tous">Toute la collection</button>
+    <button class="tab" data-filter="manga">Mangas</button>
+    <button class="tab" data-filter="bd">BD</button>
+    <button class="tab" data-filter="livre">Livres</button>
+  </nav>
+  <div class="view-toggle" role="group" aria-label="Mode d'affichage">
+    <button class="view-toggle-btn active" data-view="shelf" title="Vue étagère" aria-label="Vue étagère">📚</button>
+    <button class="view-toggle-btn" data-view="grid" title="Vue couvertures" aria-label="Vue couvertures">🖼️</button>
+  </div>
+</div>
 
 <main id="library" class="library"></main>
+<div id="gridView" class="grid-view" hidden></div>
 
 <div id="emptyState" class="empty-state" hidden>
   <div class="empty-illustration">🪵</div>
@@ -238,7 +245,7 @@
         <input type="file" id="importData" accept="application/json" hidden>
       </label>
     </div>
-    <p class="app-version">Version de l'app : v18</p>
+    <p class="app-version">Version de l'app : v19</p>
   </div>
 </div>
 

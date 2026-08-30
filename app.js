@@ -330,13 +330,36 @@ function renderSpine(book, index){
   return el;
 }
 
+/* ============ Mode d'affichage : étagère ou grille de couvertures ============ */
+const VIEW_MODE_KEY = 'biblio-view-mode-v1';
+const gridViewEl = document.getElementById('gridView');
+let viewMode = localStorage.getItem(VIEW_MODE_KEY) === 'grid' ? 'grid' : 'shelf';
+
+function setViewMode(mode){
+  viewMode = mode;
+  localStorage.setItem(VIEW_MODE_KEY, mode);
+  document.querySelectorAll('.view-toggle-btn').forEach(btn=>{
+    btn.classList.toggle('active', btn.dataset.view === mode);
+  });
+  render();
+}
+document.querySelectorAll('.view-toggle-btn').forEach(btn=>{
+  btn.addEventListener('click', ()=>setViewMode(btn.dataset.view));
+});
+// Applique l'état initial des boutons au chargement (avant le premier render)
+document.querySelectorAll('.view-toggle-btn').forEach(btn=>{
+  btn.classList.toggle('active', btn.dataset.view === viewMode);
+});
+
 function render(){
   const filtered = activeFilter === 'tous' ? books : books.filter(b=>b.type===activeFilter);
 
   libraryEl.innerHTML = '';
+  gridViewEl.innerHTML = '';
   const isEmpty = filtered.length === 0;
   emptyState.hidden = !isEmpty;
-  libraryEl.hidden = isEmpty; // évite d'afficher le cadre du meuble vide
+  libraryEl.hidden = isEmpty || viewMode !== 'shelf';
+  gridViewEl.hidden = isEmpty || viewMode !== 'grid';
   if(isEmpty) return;
 
   const sections = activeFilter === 'tous'
@@ -347,6 +370,11 @@ function render(){
       ]
     : [{key:activeFilter, label:TYPE_LABELS[activeFilter]+'s'}];
 
+  if(viewMode === 'grid') renderGridView(sections, filtered);
+  else renderShelfView(sections, filtered);
+}
+
+function renderShelfView(sections, filtered){
   for(const section of sections){
     const items = filtered.filter(b=>b.type===section.key);
     if(items.length === 0) continue;
@@ -374,6 +402,89 @@ function render(){
     sectionEl.appendChild(plank);
     libraryEl.appendChild(sectionEl);
   }
+}
+
+function renderGridView(sections, filtered){
+  for(const section of sections){
+    const items = filtered.filter(b=>b.type===section.key);
+    if(items.length === 0) continue;
+
+    const sectionEl = document.createElement('div');
+    sectionEl.className = 'grid-section';
+
+    const heading = document.createElement('h2');
+    heading.className = 'grid-heading';
+    heading.innerHTML = `${section.label} <span class="count">${items.length} volume${items.length>1?'s':''}</span>`;
+    sectionEl.appendChild(heading);
+
+    const grid = document.createElement('div');
+    grid.className = 'grid-view-cards';
+
+    const groups = groupBooks(items);
+    const sortedKeys = [...groups.keys()].sort((a,b)=>a.localeCompare(b));
+    for(const key of sortedKeys){
+      for(const book of groups.get(key)){
+        grid.appendChild(renderGridCard(book));
+      }
+    }
+    sectionEl.appendChild(grid);
+    gridViewEl.appendChild(sectionEl);
+  }
+}
+
+function renderGridCard(book){
+  const card = document.createElement('div');
+  card.className = 'grid-card';
+  if(!book.owned) card.classList.add('not-owned');
+  card.tabIndex = 0;
+  card.setAttribute('role','button');
+  const statusLabel = !book.owned ? ', à acquérir' : (book.read ? ', lu' : ', à lire');
+  card.setAttribute('aria-label', `${book.title}${book.volume ? ' tome '+book.volume : ''}${statusLabel}`);
+
+  const coverWrap = document.createElement('div');
+  coverWrap.className = 'grid-card-cover-wrap';
+
+  // Priorité à la couverture "façade" (API/URL) ; à défaut la photo de tranche
+  // perso ; sinon une pastille de couleur avec les initiales du titre.
+  const imgSrc = book.cover || book.spinePhoto || '';
+  if(imgSrc){
+    const img = document.createElement('img');
+    img.className = 'grid-card-cover';
+    img.src = imgSrc;
+    img.alt = '';
+    img.loading = 'lazy';
+    coverWrap.appendChild(img);
+  } else {
+    const ph = document.createElement('div');
+    ph.className = 'grid-card-cover-placeholder';
+    ph.style.background = hashColor(book.series || book.title);
+    ph.textContent = book.title.slice(0,2).toUpperCase();
+    coverWrap.appendChild(ph);
+  }
+
+  const badge = document.createElement('span');
+  if(!book.owned){
+    badge.className = 'grid-card-badge badge-missing';
+    badge.textContent = 'À acquérir';
+  } else if(book.read){
+    badge.className = 'grid-card-badge badge-read';
+    badge.textContent = 'Lu';
+  } else {
+    badge.className = 'grid-card-badge badge-toread';
+    badge.textContent = 'À lire';
+  }
+  coverWrap.appendChild(badge);
+  card.appendChild(coverWrap);
+
+  const title = document.createElement('p');
+  title.className = 'grid-card-title';
+  title.textContent = book.title + (book.volume != null ? ` — T.${book.volume}` : '');
+  card.appendChild(title);
+
+  card.addEventListener('click', ()=>openDetail(book.id));
+  card.addEventListener('keydown', (e)=>{ if(e.key==='Enter' || e.key===' '){ e.preventDefault(); openDetail(book.id); } });
+
+  return card;
 }
 
 /* ============ Ajout ============ */
