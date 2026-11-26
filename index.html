@@ -8,7 +8,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-192.png">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=21">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js" defer></script>
 </head>
 <body>
@@ -18,31 +18,40 @@
     <span class="brand-frame"><img class="brand-mark" src="icon-64.png" alt=""></span>
     <div class="brand-text">
       <h1>Ma Bibliothèque</h1>
-      <p class="subtitle">Catalogue personnel — livres, mangas &amp; BD</p>
+      <p class="subtitle" id="brandSubtitle">Livres, mangas &amp; BD</p>
     </div>
   </div>
-  <button id="settingsBtn" class="icon-btn" title="Statistiques">☰</button>
+  <button id="settingsBtn" class="icon-btn" type="button" title="Réglages et statistiques" aria-label="Réglages et statistiques">⚙</button>
 </header>
 
-<form id="searchForm" class="search-bar" autocomplete="off">
-  <input id="searchInput" type="text" placeholder="Ex : Bleach 1, One Piece tome 12, Dune…" inputmode="text">
-  <button type="submit" id="searchBtn">Ranger sur l'étagère</button>
-</form>
-<button id="scanBtn" class="scan-btn" type="button">📷 Scanner le code-barres ISBN</button>
-<button id="batchPhotoBtn" class="scan-btn" type="button">📚 Importer plusieurs tranches depuis une photo</button>
-<input type="file" id="batchPhotoInput" accept="image/*" hidden>
-<p id="searchStatus" class="search-status" aria-live="polite"></p>
+<section class="add-panel" aria-label="Ajouter un livre">
+  <form id="searchForm" class="search-bar" autocomplete="off">
+    <input id="searchInput" type="search" placeholder="Ex : One Piece 12" enterkeyhint="search" aria-label="Titre du livre à ajouter">
+    <button type="submit" id="searchBtn" class="search-submit">＋ Ajouter</button>
+  </form>
+  <div class="quick-actions">
+    <button id="scanBtn" class="chip-btn" type="button"><span aria-hidden="true">📷</span> Scanner</button>
+    <button id="batchPhotoBtn" class="chip-btn" type="button"><span aria-hidden="true">📚</span> Photo d'étagère</button>
+  </div>
+  <input type="file" id="batchPhotoInput" accept="image/*" hidden>
+  <p id="searchStatus" class="search-status" aria-live="polite"></p>
+</section>
 
-<div class="filter-row">
-  <nav class="tabs" id="tabs">
-    <button class="tab active" data-filter="tous">Toute la collection</button>
-    <button class="tab" data-filter="manga">Mangas</button>
-    <button class="tab" data-filter="bd">BD</button>
-    <button class="tab" data-filter="livre">Livres</button>
-  </nav>
-  <div class="view-toggle" role="group" aria-label="Mode d'affichage">
-    <button class="view-toggle-btn active" data-view="shelf" title="Vue étagère" aria-label="Vue étagère">📚</button>
-    <button class="view-toggle-btn" data-view="grid" title="Vue couvertures" aria-label="Vue couvertures">🖼️</button>
+<div class="collection-bar" id="collectionBar">
+  <div class="collection-search">
+    <input id="collectionFilter" type="search" placeholder="🔎 Chercher dans ma collection" aria-label="Chercher dans ma collection">
+  </div>
+  <div class="filter-row">
+    <nav class="tabs" id="tabs">
+      <button class="tab active" data-filter="tous" type="button">Tout <span class="n"></span></button>
+      <button class="tab" data-filter="manga" type="button">Mangas <span class="n"></span></button>
+      <button class="tab" data-filter="bd" type="button">BD <span class="n"></span></button>
+      <button class="tab" data-filter="livre" type="button">Livres <span class="n"></span></button>
+    </nav>
+    <div class="view-toggle" role="group" aria-label="Mode d'affichage">
+      <button class="view-toggle-btn active" data-view="shelf" type="button" title="Vue étagère" aria-label="Vue étagère">📚</button>
+      <button class="view-toggle-btn" data-view="grid" type="button" title="Vue couvertures" aria-label="Vue couvertures">🖼️</button>
+    </div>
   </div>
 </div>
 
@@ -50,10 +59,16 @@
 <div id="gridView" class="grid-view" hidden></div>
 
 <div id="emptyState" class="empty-state" hidden>
-  <div class="empty-illustration">🪵</div>
-  <h2>L'étagère est vide</h2>
-  <p>Tape le nom d'un livre, manga ou BD ci-dessus — avec le numéro de tome si besoin — et appuie sur « Ranger sur l'étagère ».</p>
+  <div class="empty-illustration" id="emptyIcon">🪵</div>
+  <h2 id="emptyTitle">L'étagère est vide</h2>
+  <p id="emptyText">Ajoute ton premier livre, manga ou BD : tape son titre avec le numéro de tome, ou scanne son code-barres.</p>
+  <div class="empty-actions" id="emptyActions">
+    <button type="button" class="btn-primary" id="emptyScan">📷 Scanner un code-barres</button>
+    <button type="button" class="btn-ghost-light" id="emptyType">✍️ Taper un titre</button>
+  </div>
 </div>
+
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <!-- Modal : scan de code-barres -->
 <div id="scanModal" class="modal-overlay" hidden>
@@ -90,8 +105,12 @@
 <div id="addModal" class="modal-overlay" hidden>
   <div class="modal card-modal">
     <button class="modal-close" data-close="addModal">✕</button>
-    <h2 class="modal-title">Confirmer l'entrée au catalogue</h2>
+    <h2 class="modal-title">Vérifier et ranger</h2>
     <p id="batchProgress" class="batch-progress" hidden></p>
+    <p id="keyHint" class="key-hint" hidden>
+      <span>Google Books a refusé la recherche. Avec ta clé gratuite, les mangas et BD sont mieux trouvés.</span>
+      <button type="button" id="keyHintBtn">🔑 Ajouter ma clé</button>
+    </p>
     <div class="add-preview">
       <div class="add-fields">
         <label>Titre de la série
@@ -183,7 +202,13 @@
           <dt>Rayon</dt><dd id="detailType">—</dd>
           <dt>Ajouté le</dt><dd id="detailDate">—</dd>
         </dl>
-        <label class="detail-status-label">Statut
+        <div class="detail-status-label">Statut</div>
+        <div class="status-seg" id="statusSeg" role="radiogroup" aria-label="Statut">
+          <button type="button" data-v="not-owned" role="radio">🛒 À acquérir</button>
+          <button type="button" data-v="to-read" role="radio">📖 À lire</button>
+          <button type="button" data-v="read" role="radio">✅ Lu</button>
+        </div>
+        <label hidden>Statut
           <select id="detailStatus" class="detail-status-select">
             <option value="not-owned">Non possédé — à acquérir</option>
             <option value="to-read">Possédé — à lire</option>
@@ -224,9 +249,7 @@
 
           <button id="saveEdit" class="btn-primary">Enregistrer</button>
         </div>
-        <div class="modal-actions">
-          <button id="deleteBook" class="btn-danger">Retirer de la bibliothèque</button>
-        </div>
+        <button id="deleteBook" class="btn-danger-link" type="button">🗑 Retirer de la bibliothèque</button>
       </div>
     </div>
   </div>
@@ -236,23 +259,53 @@
 <div id="statsModal" class="modal-overlay" hidden>
   <div class="modal card-modal">
     <button class="modal-close" data-close="statsModal">✕</button>
-    <h2 class="modal-title">Statistiques</h2>
-    <div id="statsBody" class="stats-body"></div>
-    <div class="modal-actions">
-      <button id="exportData" class="btn-ghost">Exporter (JSON)</button>
-      <label class="btn-ghost file-import">
-        Importer
-        <input type="file" id="importData" accept="application/json" hidden>
-      </label>
-    </div>
-    <label class="google-key-label">Clé Google Books (facultatif)
-      <input id="googleKeyInput" type="text" autocomplete="off" spellcheck="false" placeholder="Améliore la recherche des mangas/BD">
-      <small>Sans clé, Google refuse souvent (quota partagé) et l'appli se rabat sur Open Library. Clé gratuite sur console.cloud.google.com → « Books API ». Elle reste dans ce navigateur.</small>
-    </label>
-    <p class="app-version">Version de l'app : v20</p>
+    <h2 class="modal-title">Réglages</h2>
+
+    <section class="settings-section">
+      <h3>📊 Ma collection</h3>
+      <div id="statsBody" class="stats-body"></div>
+    </section>
+
+    <section class="settings-section" id="googleKeySection">
+      <h3>🔑 Clé Google Books <span class="key-badge" id="keyBadge"></span></h3>
+      <p class="settings-help">Facultatif mais conseillé : sans clé, Google refuse souvent les recherches et l'appli se rabat sur Open Library (moins bon pour les mangas et BD en français). La clé est gratuite.</p>
+      <ol class="key-steps">
+        <li>
+          <a class="btn-primary btn-link" href="https://console.cloud.google.com/apis/library/books.googleapis.com" target="_blank" rel="noopener">Activer « Books API » ↗</a>
+          <span>Connecte-toi avec ton compte Google, crée un projet si on te le demande, puis clique sur <b>Activer</b>.</span>
+        </li>
+        <li>
+          <a class="btn-primary btn-link" href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Créer ma clé ↗</a>
+          <span><b>+ Créer des identifiants → Clé API</b>, puis copie la clé.</span>
+        </li>
+        <li>
+          <span>Colle-la ici :</span>
+          <div class="key-row">
+            <input id="googleKeyInput" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="AIza…" aria-label="Clé Google Books">
+            <button type="button" id="testKeyBtn" class="btn-ghost">Tester</button>
+          </div>
+          <span class="key-result" id="keyResult" aria-live="polite"></span>
+        </li>
+      </ol>
+      <p class="settings-help small">La clé reste uniquement dans ce navigateur (jamais dans le code). Conseil : dans Google Cloud, restreins-la au site <code>getsugo.github.io</code>.</p>
+    </section>
+
+    <section class="settings-section">
+      <h3>💾 Sauvegarde</h3>
+      <p class="settings-help">Tes livres sont enregistrés sur cet appareil seulement. Exporte-les pour les garder ou les passer sur un autre appareil.</p>
+      <div class="settings-actions">
+        <button id="exportData" class="btn-ghost" type="button">⬇ Exporter</button>
+        <label class="btn-ghost file-import">
+          ⬆ Importer
+          <input type="file" id="importData" accept="application/json,.json" hidden>
+        </label>
+      </div>
+    </section>
+
+    <p class="app-version">Version de l'app : v21</p>
   </div>
 </div>
 
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

@@ -438,8 +438,32 @@ document.querySelectorAll('.view-toggle-btn').forEach(btn=>{
   btn.classList.toggle('active', btn.dataset.view === viewMode);
 });
 
+let collectionQuery = '';
+function normText(s){
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+}
+function matchesQuery(b){
+  if(!collectionQuery) return true;
+  const hay = normText(`${b.title} ${b.series || ''} ${b.author || ''} ${b.publisher || ''} ${b.volume != null ? 't' + b.volume + ' ' + b.volume : ''}`);
+  return normText(collectionQuery).split(/\s+/).filter(Boolean).every(w => hay.includes(w));
+}
+
 function render(){
-  const filtered = activeFilter === 'tous' ? books : books.filter(b=>b.type===activeFilter);
+  const searched = books.filter(matchesQuery);
+  const filtered = activeFilter === 'tous' ? searched : searched.filter(b=>b.type===activeFilter);
+
+  // compteurs sur les onglets + sous-titre
+  document.querySelectorAll('.tab').forEach(t=>{
+    const n = t.dataset.filter === 'tous' ? searched.length : searched.filter(b=>b.type===t.dataset.filter).length;
+    const span = t.querySelector('.n');
+    if(span) span.textContent = books.length ? n : '';
+  });
+  const sub = document.getElementById('brandSubtitle');
+  if(sub){
+    const owned = books.filter(b=>b.owned).length;
+    sub.textContent = books.length ? `${owned} volume${owned>1?'s':''} sur l'étagère` : 'Livres, mangas & BD';
+  }
+  document.getElementById('collectionBar').hidden = books.length === 0;
 
   libraryEl.innerHTML = '';
   gridViewEl.innerHTML = '';
@@ -447,7 +471,17 @@ function render(){
   emptyState.hidden = !isEmpty;
   libraryEl.hidden = isEmpty || viewMode !== 'shelf';
   gridViewEl.hidden = isEmpty || viewMode !== 'grid';
-  if(isEmpty) return;
+  if(isEmpty){
+    const noBooks = books.length === 0;
+    document.getElementById('emptyIcon').textContent = noBooks ? '🪵' : '🔍';
+    document.getElementById('emptyTitle').textContent = noBooks ? "L'étagère est vide"
+      : collectionQuery ? `Rien pour « ${collectionQuery} »` : 'Rien dans ce rayon';
+    document.getElementById('emptyText').textContent = noBooks
+      ? 'Ajoute ton premier livre, manga ou BD : tape son titre avec le numéro de tome, ou scanne son code-barres.'
+      : collectionQuery ? 'Essaie un autre mot, ou ajoute ce livre avec le champ du haut.' : "Ce rayon n'a encore aucun volume.";
+    document.getElementById('emptyActions').hidden = !noBooks;
+    return;
+  }
 
   const sections = activeFilter === 'tous'
     ? [
@@ -689,11 +723,13 @@ searchForm.addEventListener('submit', async (e)=>{
   lastSearchErrors = [];
 
   searchBtn.disabled = true;
-  searchStatus.textContent = 'Recherche sur Google Books…';
+  searchBtn.classList.add('is-loading');
+  searchStatus.textContent = `Recherche de « ${title}${volume != null ? ' T.' + volume : ''} »…`;
 
   const result = await searchBookInfo(title, volume);
 
   searchBtn.disabled = false;
+  searchBtn.classList.remove('is-loading');
 
   if(result && result.failed){
     searchStatus.textContent = "Impossible de contacter Internet — vérifie ta connexion. Tu peux compléter à la main.";
@@ -704,6 +740,7 @@ searchForm.addEventListener('submit', async (e)=>{
   } else {
     searchStatus.textContent = "Aucune fiche fiable trouvée en ligne pour ce tome — tu peux compléter à la main.";
   }
+  document.getElementById('keyHint').hidden = !(googleBlockedUntil > Date.now() && !googleKey());
 
   addTitle.value = title;
   addVolume.value = volume != null ? volume : '';
@@ -777,9 +814,21 @@ document.getElementById('confirmAdd').addEventListener('click', ()=>{
   batchQueue = [];
   closeModal('addModal');
   searchInput.value = '';
-  searchStatus.textContent = `« ${title}${volume!=null?' T.'+volume:''} » rangé sur l'étagère.`;
-  setTimeout(()=>{ if(searchStatus.textContent.includes('rangé')) searchStatus.textContent=''; }, 3500);
+  searchStatus.textContent = '';
+  showToast(`📚 « ${title}${volume!=null?' T.'+volume:''} » ${notOwned ? 'ajouté aux livres à acquérir' : "rangé sur l'étagère"}`);
 });
+
+let toastTimer = null;
+function showToast(text){
+  const t = document.getElementById('toast');
+  t.textContent = text;
+  t.hidden = false;
+  t.classList.remove('show');
+  void t.offsetWidth; // relance l'animation
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(()=>{ t.classList.remove('show'); setTimeout(()=>{ t.hidden = true; }, 250); }, 3000);
+}
 
 document.getElementById('cancelAdd').addEventListener('click', ()=>{
   const inBatch = batchQueue.length > 0 && batchIndex < batchQueue.length;
@@ -829,6 +878,7 @@ function openDetail(id){
   document.getElementById('detailType').textContent = TYPE_LABELS[book.type] || '—';
   document.getElementById('detailDate').textContent = new Date(book.addedAt).toLocaleDateString('fr-FR');
   document.getElementById('detailStatus').value = !book.owned ? 'not-owned' : (book.read ? 'read' : 'to-read');
+  syncStatusSeg();
 
   // Réinitialise le panneau d'édition (fermé, pré-rempli avec les valeurs actuelles)
   document.getElementById('editPanel').hidden = true;
@@ -902,6 +952,25 @@ document.getElementById('detailStatus').addEventListener('change', (e)=>{
   book.read = (v === 'read');
   saveBooks(books);
   render();
+  syncStatusSeg();
+});
+
+// Boutons de statut (remplacent la liste déroulante, plus rapides au doigt)
+function syncStatusSeg(){
+  const v = document.getElementById('detailStatus').value;
+  document.querySelectorAll('#statusSeg button').forEach(b=>{
+    const on = b.dataset.v === v;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
+document.querySelectorAll('#statusSeg button').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    const sel = document.getElementById('detailStatus');
+    if(sel.value === b.dataset.v) return;
+    sel.value = b.dataset.v;
+    sel.dispatchEvent(new Event('change'));
+  });
 });
 
 document.getElementById('deleteBook').addEventListener('click', ()=>{
@@ -924,16 +993,20 @@ document.getElementById('settingsBtn').addEventListener('click', ()=>{
     if(b.owned) ownedCount++; else missingCount++;
   }
   const seriesCount = new Set(books.map(b=>(b.series||b.title).toLowerCase())).size;
+  const pct = ownedCount ? Math.round(readCount / ownedCount * 100) : 0;
+  const tile = (n, label) => `<div class="stat-tile"><strong>${n}</strong><span>${label}</span></div>`;
   document.getElementById('statsBody').innerHTML = `
-    <div class="stats-row"><span>Total de volumes</span><strong>${total}</strong></div>
-    <div class="stats-row"><span>Séries distinctes</span><strong>${seriesCount}</strong></div>
-    <div class="stats-row"><span>Mangas</span><strong>${byType.manga}</strong></div>
-    <div class="stats-row"><span>BD</span><strong>${byType.bd}</strong></div>
-    <div class="stats-row"><span>Livres</span><strong>${byType.livre}</strong></div>
-    <div class="stats-row"><span>Possédés</span><strong>${ownedCount}</strong></div>
-    <div class="stats-row"><span>À acquérir</span><strong>${missingCount}</strong></div>
-    <div class="stats-row"><span>Lus</span><strong>${readCount} / ${ownedCount}</strong></div>
+    <div class="stat-tiles">
+      ${tile(total, 'volumes')}${tile(seriesCount, 'séries')}
+      ${tile(byType.manga, 'mangas')}${tile(byType.bd, 'BD')}${tile(byType.livre, 'livres')}${tile(missingCount, 'à acquérir')}
+    </div>
+    <div class="read-progress" aria-label="Lus : ${readCount} sur ${ownedCount}">
+      <div class="read-progress-label"><span>Lus</span><span>${readCount} / ${ownedCount} · ${pct} %</span></div>
+      <div class="read-progress-bar"><div style="width:${pct}%"></div></div>
+    </div>
   `;
+  updateKeyBadge();
+  document.getElementById('keyResult').textContent = '';
   openModal('statsModal');
 });
 
@@ -1560,13 +1633,59 @@ if('serviceWorker' in navigator){
 
 /* ============ Clé Google Books (facultative, reste dans ce navigateur) ============ */
 const googleKeyInput = document.getElementById('googleKeyInput');
-if(googleKeyInput){
-  googleKeyInput.value = googleKey();
-  googleKeyInput.addEventListener('change', ()=>{
-    try{ localStorage.setItem(GOOGLE_KEY_STORAGE, googleKeyInput.value.trim()); }catch(e){}
-    googleBlockedUntil = 0; // on retente Google tout de suite avec la nouvelle clé
-  });
+function updateKeyBadge(){
+  const badge = document.getElementById('keyBadge');
+  const has = !!googleKey();
+  badge.textContent = has ? 'enregistrée' : 'aucune';
+  badge.classList.toggle('ok', has);
 }
+googleKeyInput.value = googleKey();
+googleKeyInput.addEventListener('change', ()=>{
+  try{ localStorage.setItem(GOOGLE_KEY_STORAGE, googleKeyInput.value.trim()); }catch(e){}
+  googleBlockedUntil = 0; // on retente Google tout de suite avec la nouvelle clé
+  updateKeyBadge();
+});
+document.getElementById('testKeyBtn').addEventListener('click', async ()=>{
+  const result = document.getElementById('keyResult');
+  const key = googleKeyInput.value.trim();
+  try{ localStorage.setItem(GOOGLE_KEY_STORAGE, key); }catch(e){}
+  updateKeyBadge();
+  if(!key){ result.textContent = '⚠️ Colle d\'abord ta clé.'; result.className = 'key-result bad'; return; }
+  result.textContent = 'Test en cours…'; result.className = 'key-result';
+  try{
+    const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:9782723488525&maxResults=1&key=${encodeURIComponent(key)}`);
+    if(res.ok){
+      googleBlockedUntil = 0;
+      result.textContent = '✅ Clé valide : la recherche Google Books est active.';
+      result.className = 'key-result ok';
+    } else {
+      let msg = 'HTTP ' + res.status;
+      try{ msg = ((await res.json()).error.message || msg).replace(/\.+$/, ''); }catch(e){}
+      result.textContent = `❌ Clé refusée par Google : ${msg}. Vérifie que « Books API » est bien activée et que la clé est complète.`;
+      result.className = 'key-result bad';
+    }
+  }catch(e){
+    result.textContent = '❌ Pas de connexion Internet.';
+    result.className = 'key-result bad';
+  }
+});
+
+/* ============ Recherche dans la collection + état vide ============ */
+const collectionFilter = document.getElementById('collectionFilter');
+collectionFilter.addEventListener('input', ()=>{
+  collectionQuery = collectionFilter.value.trim();
+  render();
+});
+document.getElementById('keyHintBtn').addEventListener('click', ()=>{
+  closeModal('addModal');
+  document.getElementById('settingsBtn').click();
+  setTimeout(()=> document.getElementById('googleKeySection').scrollIntoView({behavior:'smooth', block:'start'}), 250);
+});
+document.getElementById('emptyScan').addEventListener('click', ()=> document.getElementById('scanBtn').click());
+document.getElementById('emptyType').addEventListener('click', ()=>{
+  searchInput.focus();
+  searchInput.scrollIntoView({behavior:'smooth', block:'center'});
+});
 
 /* ============ Démarrage ============ */
 // Demande au navigateur de ne pas effacer les données de l'appli en cas de manque de place
