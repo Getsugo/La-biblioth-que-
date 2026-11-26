@@ -556,3 +556,9 @@ body{
   .brand-text h1{font-size:1.25rem;}
   .spine{width:38px;height:160px;}
 }
+
+/* v20 : un élément masqué reste masqué même si une règle lui donne display:flex/grid */
+[hidden]{display:none !important;}
+.google-key-label{display:flex;flex-direction:column;gap:4px;margin-top:14px;font-size:.75rem;color:var(--ink-soft);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:.03em;}
+.google-key-label input{padding:9px;border-radius:6px;border:1px solid #c9b98f;font-family:inherit;font-size:.85rem;text-transform:none;letter-spacing:0;}
+.google-key-label small{text-transform:none;letter-spacing:0;font-size:.72rem;line-height:1.35;}

@@ -3,11 +3,67 @@
 /* ============ Stockage ============ */
 const STORAGE_KEY = 'biblio-books-v1';
 
-function loadBooks(){
+// Stockage principal : IndexedDB (plusieurs centaines de Mo possibles, contre
+// ~5 Mo pour localStorage, vite saturé par les photos de tranches). L'ancien
+// localStorage est relu une seule fois pour migrer, puis sert de secours si
+// IndexedDB est indisponible (navigation privée de certains navigateurs).
+const DB_NAME = 'ma-bibliotheque';
+const DB_STORE = 'kv';
+let dbPromise = null;
+function idbOpen(){
+  if(!dbPromise){
+    dbPromise = new Promise((resolve, reject)=>{
+      if(!('indexedDB' in window)) return reject(new Error('IndexedDB indisponible'));
+      const req = indexedDB.open(DB_NAME, 1);
+      req.onupgradeneeded = () => req.result.createObjectStore(DB_STORE);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbPromise;
+}
+async function idbGet(key){
+  const db = await idbOpen();
+  return new Promise((resolve, reject)=>{
+    const req = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function idbSet(key, value){
+  const db = await idbOpen();
+  return new Promise((resolve, reject)=>{
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function loadBooks(){
+  try{
+    const stored = await idbGet(STORAGE_KEY);
+    if(Array.isArray(stored)) return normalizeBooks(stored);
+  }catch(e){
+    console.warn('Lecture IndexedDB échouée, repli sur localStorage', e);
+  }
   try{
     const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : [];
-    return parsed.map(b => {
+    const list = normalizeBooks(raw ? JSON.parse(raw) : []);
+    if(list.length) idbSet(STORAGE_KEY, list).catch(()=>{}); // migration (l'ancienne copie est conservée)
+    return list;
+  }catch(e){
+    console.warn('Lecture localStorage échouée', e);
+    return [];
+  }
+}
+
+function normalizeBooks(parsed){
+  if(!Array.isArray(parsed)) return [];
+  return parsed
+    .filter(b => b && typeof b === 'object' && (b.title || b.series))
+    .map(b => {
       // Rétrocompatibilité : avant, un seul champ `cover` servait à la fois pour
       // la couverture (API/URL) et pour une photo perso de tranche. Une photo
       // perso est TOUJOURS une data URL (jamais une URL http), donc on peut
@@ -20,20 +76,34 @@ function loadBooks(){
       }
       return {
         ...b,
+        id: b.id || uid(),
+        title: String(b.title || b.series),
+        type: TYPE_LABELS[b.type] ? b.type : 'livre',
+        volume: (b.volume === '' || b.volume == null || isNaN(parseInt(b.volume,10))) ? null : parseInt(b.volume,10),
+        addedAt: b.addedAt || new Date().toISOString(),
+        read: !!b.read,
         owned: b.owned !== false, // absent = possédé (livres enregistrés avant ce statut)
         cover,
         spinePhoto
       };
     });
-  }catch(e){
-    console.warn('Lecture localStorage échouée', e);
-    return [];
-  }
 }
-function saveBooks(books){
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(books));
+
+let saveErrorShown = false;
+function saveBooks(list){
+  idbSet(STORAGE_KEY, list).catch(err => {
+    console.warn('Écriture IndexedDB échouée, repli sur localStorage', err);
+    try{
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    }catch(e){
+      if(!saveErrorShown){
+        saveErrorShown = true;
+        alert("Attention : impossible d'enregistrer, la mémoire du navigateur est pleine. Exporte ta bibliothèque (Statistiques → Exporter) pour ne rien perdre.");
+      }
+    }
+  });
 }
-let books = loadBooks();
+let books = [];
 
 /* ============ Utilitaires ============ */
 function uid(){
@@ -74,9 +144,25 @@ function parseInput(text){
 /* ============ Recherche de couverture (Google Books + Open Library en secours) ============ */
 let lastSearchErrors = [];
 
-async function fetchGoogleBooks(q){
-  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=8`;
+// Sans clé, Google Books partage un quota commun à tous les utilisateurs et
+// répond très souvent « 429 » (quota dépassé). On peut saisir sa propre clé
+// gratuite (gardée uniquement dans ce navigateur, jamais dans le code) ; et dès
+// qu'un 429/403 arrive, on arrête de solliciter Google pendant 10 minutes.
+const GOOGLE_KEY_STORAGE = 'biblio-google-key';
+let googleBlockedUntil = 0;
+function googleKey(){
+  try{ return (localStorage.getItem(GOOGLE_KEY_STORAGE) || '').trim(); }catch(e){ return ''; }
+}
+async function fetchGoogleBooks(q, max){
+  if(Date.now() < googleBlockedUntil) throw new Error('Google Books en pause (quota dépassé)');
+  const key = googleKey();
+  const url = `https://www.googleapis.com/books/v1/volumes?q=${encodeURIComponent(q)}&maxResults=${max || 8}&printType=books`
+    + (key ? `&key=${encodeURIComponent(key)}` : '');
   const res = await fetch(url);
+  if(res.status === 429 || res.status === 403){
+    googleBlockedUntil = Date.now() + 10 * 60 * 1000;
+    throw new Error(`Google Books HTTP ${res.status} (quota dépassé${key ? ' ou clé invalide' : ' — ajoute ta clé dans Statistiques'})`);
+  }
   if(!res.ok) throw new Error('Google Books HTTP ' + res.status);
   const data = await res.json();
   return data.items || [];
@@ -149,6 +235,7 @@ async function searchGoogleBooks(title, volume){
     }catch(e){
       lastSearchErrors.push('Google Books ("' + q + '") : ÉCHEC — ' + e.message);
       console.warn('Recherche Google Books échouée pour', q, e);
+      if(Date.now() < googleBlockedUntil) break; // inutile d'insister : on passe à Open Library
     }
   }
   if(!anySucceeded && !firstUsableResult) throw new Error(lastSearchErrors[lastSearchErrors.length-1] || 'échec inconnu');
@@ -453,6 +540,13 @@ function renderGridCard(book){
     img.src = imgSrc;
     img.alt = '';
     img.loading = 'lazy';
+    img.addEventListener('error', ()=>{ // couverture en ligne disparue : pastille à la place
+      const ph = document.createElement('div');
+      ph.className = 'grid-card-cover-placeholder';
+      ph.style.background = hashColor(book.series || book.title);
+      ph.textContent = book.title.slice(0,2).toUpperCase();
+      img.replaceWith(ph);
+    });
     coverWrap.appendChild(img);
   } else {
     const ph = document.createElement('div');
@@ -544,11 +638,27 @@ document.getElementById('addNotOwned').addEventListener('change', (e)=>{
   document.getElementById('addCoverSection').classList.toggle('is-disabled', e.target.checked);
 });
 
-function fileToDataUrl(file){
+// Lit une photo et la réduit à 2000 px max : une photo de téléphone (12-50 Mpx)
+// saturait la mémoire et rendait la détection des tranches très lente, voire
+// plantait sur iPhone (limite de taille des canvas).
+function fileToDataUrl(file, maxSide = 2000){
   return new Promise((resolve, reject)=>{
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('Lecture du fichier échouée'));
-    reader.onload = () => resolve(reader.result);
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Ce fichier n'est pas une image lisible"));
+      img.onload = () => {
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        if(scale === 1) return resolve(reader.result);
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.9));
+      };
+      img.src = reader.result;
+    };
     reader.readAsDataURL(file);
   });
 }
@@ -698,15 +808,17 @@ function openDetail(id){
   const coverImg = document.getElementById('detailCover');
   const coverPh = document.getElementById('detailCoverPlaceholder');
   const detailImgSrc = book.cover || book.spinePhoto || '';
+  coverPh.style.background = hashColor(book.series || book.title);
+  coverPh.textContent = book.title.slice(0,2).toUpperCase();
+  coverImg.onerror = () => { coverImg.hidden = true; coverPh.hidden = false; };
   if(detailImgSrc){
     coverImg.src = detailImgSrc;
     coverImg.hidden = false;
     coverPh.hidden = true;
   } else {
+    coverImg.removeAttribute('src');
     coverImg.hidden = true;
     coverPh.hidden = false;
-    coverPh.style.background = hashColor(book.series || book.title);
-    coverPh.textContent = book.title.slice(0,2).toUpperCase();
   }
 
   document.getElementById('detailCallNumber').textContent = callNumber(book);
@@ -839,9 +951,9 @@ document.getElementById('importData').addEventListener('change', (e)=>{
   const reader = new FileReader();
   reader.onload = () => {
     try{
-      const imported = JSON.parse(reader.result);
-      if(!Array.isArray(imported)) throw new Error('Format invalide');
-      if(confirm(`Importer ${imported.length} livre(s) ? Cela remplacera ta bibliothèque actuelle.`)){
+      const imported = normalizeBooks(JSON.parse(reader.result));
+      if(!imported.length) throw new Error('Format invalide');
+      if(confirm(`Importer ${imported.length} livre(s) ? Cela remplacera ta bibliothèque actuelle (${books.length} livre(s)).`)){
         books = imported;
         saveBooks(books);
         render();
@@ -861,7 +973,9 @@ function openModal(id){
 }
 function closeModal(id){
   document.getElementById(id).hidden = true;
-  document.body.style.overflow = '';
+  // ne débloque le défilement que s'il ne reste aucune autre modale ouverte
+  const anyOpen = [...document.querySelectorAll('.modal-overlay')].some(m => !m.hidden);
+  if(!anyOpen) document.body.style.overflow = '';
 }
 document.querySelectorAll('[data-close]').forEach(btn=>{
   btn.addEventListener('click', ()=>{
@@ -881,9 +995,11 @@ document.querySelectorAll('.modal-overlay').forEach(overlay=>{
 });
 document.addEventListener('keydown', (e)=>{
   if(e.key === 'Escape'){
-    if(!document.getElementById('scanModal').hidden) closeScanModal();
-    if(!document.getElementById('cropModal').hidden) closeCropper();
-    document.querySelectorAll('.modal-overlay').forEach(o=>{ if(!o.hidden && o.id!=='cropModal' && o.id!=='scanModal') closeModal(o.id); });
+    // une seule modale à la fois (sinon fermer le recadreur fermait aussi la fiche qu'il rouvre)
+    if(!document.getElementById('cropModal').hidden){ closeCropper(); return; }
+    if(!document.getElementById('scanModal').hidden){ closeScanModal(); return; }
+    const open = [...document.querySelectorAll('.modal-overlay')].find(o => !o.hidden);
+    if(open) closeModal(open.id);
   }
 });
 
@@ -903,30 +1019,64 @@ function closeScanModal(){
 // Extrait le nom de série et le numéro de tome depuis un titre renvoyé par
 // l'API (ex : "Bleach, Vol. 1: The Death and the Strawberry" -> Bleach / 1)
 function extractSeriesAndVolume(title, subtitle){
-  const series = (title || '').split(/[,:]/)[0].trim() || title || '';
+  // coupe avant « , » « : » « - » ou « Tome 01 » (ex : "One Piece - Édition originale Tome 01" -> One Piece)
+  const series = (title || '').split(/[,:]|\s[-–—]\s|\s(?:tome|vol\.?|volume|t\.)\s*\d/i)[0].trim() || title || '';
   const full = `${title || ''} ${subtitle || ''}`;
   const m = full.match(/(?:vol\.?|volume|tome|t\.?)\s*0*(\d{1,4})/i) || full.match(/\b0*(\d{1,4})\b/);
   const volume = m ? parseInt(m[1], 10) : null;
   return { series, volume };
 }
 
+// Fiche par ISBN : Google Books d'abord, Open Library en secours (Google est
+// souvent bloqué par son quota quand on n'a pas de clé).
+async function lookupIsbn(isbn, log){
+  try{
+    const items = await fetchGoogleBooks('isbn:' + isbn, 1);
+    if(items.length){
+      const info = items[0].volumeInfo || {};
+      let cover = info.imageLinks ? (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail || '') : '';
+      cover = cover.replace('http://', 'https://').replace('&edge=curl', '').replace('zoom=1', 'zoom=2');
+      log.push('Google Books : fiche trouvée');
+      return { title: info.title || '', subtitle: info.subtitle || '', authors: info.authors || [],
+        publisher: info.publisher || '', cover, categories: info.categories || [], source: 'Google Books' };
+    }
+    log.push('Google Books : aucune fiche');
+  }catch(e){
+    log.push('Google Books : ÉCHEC — ' + e.message);
+  }
+  try{
+    const res = await fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${isbn}&format=json&jscmd=data`);
+    if(!res.ok) throw new Error('HTTP ' + res.status);
+    const d = (await res.json())['ISBN:' + isbn];
+    if(d){
+      log.push('Open Library : fiche trouvée');
+      return { title: d.title || '', subtitle: d.subtitle || '', authors: (d.authors || []).map(a => a.name),
+        publisher: ((d.publishers || [])[0] || {}).name || '',
+        cover: d.cover ? (d.cover.large || d.cover.medium || '') : '',
+        categories: (d.subjects || []).map(s => s.name || ''), source: 'Open Library' };
+    }
+    log.push('Open Library : aucune fiche');
+  }catch(e){
+    log.push('Open Library : ÉCHEC — ' + e.message);
+  }
+  return null;
+}
+
 async function handleIsbnScan(isbn){
   const scanStatus = document.getElementById('scanStatus');
+  isbn = String(isbn).replace(/[^0-9X]/gi, '');
   scanStatus.textContent = `Recherche du livre (ISBN ${isbn})…`;
   try{
-    const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${isbn}`);
-    if(!res.ok) throw new Error('HTTP ' + res.status);
-    const data = await res.json();
-    if(!data.items || !data.items.length){
-      scanStatus.textContent = "Aucune fiche trouvée pour ce code-barres — tu peux l'ajouter à la main.";
+    const log = [];
+    const info = await lookupIsbn(isbn, log);
+    if(!info){
+      scanStatus.textContent = "Aucune fiche trouvée pour ce code-barres — tu peux l'ajouter à la main (ferme et tape le titre).";
       return;
     }
-    const info = data.items[0].volumeInfo || {};
     const { series, volume } = extractSeriesAndVolume(info.title || '', info.subtitle || '');
     pendingSeries = series;
 
-    let cover = info.imageLinks ? (info.imageLinks.thumbnail || info.imageLinks.smallThumbnail || '') : '';
-    cover = cover.replace('http://', 'https://').replace('&edge=curl', '').replace('zoom=1', 'zoom=2');
+    const cover = info.cover;
     const categories = (info.categories || []).join(' ').toLowerCase();
     let guessedType = 'livre';
     if(categories.includes('comic') || categories.includes('manga')) guessedType = 'manga';
@@ -948,7 +1098,7 @@ async function handleIsbnScan(isbn){
       : `Livre identifié par ISBN (${isbn}), mais aucune couverture disponible pour cette édition.`;
     const debugContent = document.getElementById('searchDebugContent');
     if(debugContent){
-      debugContent.textContent = `Scan ISBN : ${isbn}\nTitre renvoyé par Google Books : "${info.title || ''}"${info.subtitle ? ' — ' + info.subtitle : ''}`;
+      debugContent.textContent = `Scan ISBN : ${isbn}\n${log.join('\n')}\nTitre renvoyé par ${info.source} : "${info.title || ''}"${info.subtitle ? ' — ' + info.subtitle : ''}`;
     }
 
     closeScanModal();
@@ -992,8 +1142,14 @@ document.getElementById('scanBtn').addEventListener('click', async ()=>{
       },
       () => { /* échec de lecture image par image : normal, on continue */ }
     );
-    scanStatus.textContent = '';
+    // Modale fermée pendant l'ouverture de la caméra : on l'éteint aussitôt
+    if(document.getElementById('scanModal').hidden && html5QrCode){
+      closeScanModal();
+      return;
+    }
+    scanStatus.textContent = 'Vise le code-barres au dos du livre.';
   }catch(e){
+    html5QrCode = null;
     scanStatus.textContent = "Impossible d'accéder à la caméra : " + e.message + " (vérifie les autorisations du navigateur).";
   }
 });
@@ -1402,5 +1558,17 @@ if('serviceWorker' in navigator){
   });
 }
 
+/* ============ Clé Google Books (facultative, reste dans ce navigateur) ============ */
+const googleKeyInput = document.getElementById('googleKeyInput');
+if(googleKeyInput){
+  googleKeyInput.value = googleKey();
+  googleKeyInput.addEventListener('change', ()=>{
+    try{ localStorage.setItem(GOOGLE_KEY_STORAGE, googleKeyInput.value.trim()); }catch(e){}
+    googleBlockedUntil = 0; // on retente Google tout de suite avec la nouvelle clé
+  });
+}
+
 /* ============ Démarrage ============ */
-render();
+// Demande au navigateur de ne pas effacer les données de l'appli en cas de manque de place
+if(navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(()=>{});
+loadBooks().then(list => { books = list; render(); });
